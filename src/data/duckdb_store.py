@@ -157,9 +157,19 @@ LOCK_RETRY_SECONDS = 0.25
 
 
 def _is_lock_conflict(exc: Exception) -> bool:
-    """Whether another process holds the file in an incompatible mode."""
+    """Whether the file is held in an incompatible mode, by another process or by this one.
+
+    ``unique file handle conflict`` is the in-process form: another thread's connection was
+    opened with a different configuration (one read-only, one read-write). It clears as soon as
+    that connection closes, so it is waited out like any other lock -- not retried, it failed
+    the Schwab consent start outright, because the nonce could not be saved.
+    """
     text = str(exc).lower()
-    return "conflicting lock" in text or "different configuration" in text
+    return (
+        "conflicting lock" in text
+        or "different configuration" in text
+        or "unique file handle conflict" in text
+    )
 
 
 def _open_with_retry(open_call, path: str):
@@ -474,7 +484,7 @@ def _migrate_market_bars(connection) -> None:
             FROM market_bars_legacy
             """
         )
-    moved = int(connection.execute("SELECT COUNT(*) FROM market_bars").fetchone()[0] or 0)
+    moved = _scalar(connection, "SELECT COUNT(*) FROM market_bars")
     connection.execute("DROP TABLE market_bars_legacy")
     logger.info("Migrated %s cached market bars onto interval_minutes", moved)
 
@@ -514,15 +524,16 @@ def _migrate_bar_timestamps(connection) -> None:
     ``(timestamp, interval_minutes)`` -- see :func:`bar_end_timestamps`.
     """
     try:
-        row = connection.execute(
+        rows = connection.execute(
             "SELECT value FROM app_state WHERE key = 'market_bars_schema_version'"
-        ).fetchone()
+        ).fetchall()
+        row = rows[0] if rows else None
     except Exception:
         return
     if row and int(str(row[0]).strip('"')) >= MARKET_BARS_SCHEMA_VERSION:
         return
 
-    before = int(connection.execute("SELECT COUNT(*) FROM market_bars").fetchone()[0] or 0)
+    before = _scalar(connection, "SELECT COUNT(*) FROM market_bars")
     # Rebuilt through INSERT OR REPLACE rather than updated in place: two stamps can normalise
     # onto the same session (a provider that filed one session at both 00:00 and 01:00), and
     # an in-place UPDATE would abort on the primary key instead of collapsing the duplicate.
@@ -545,7 +556,7 @@ def _migrate_bar_timestamps(connection) -> None:
         FROM market_bars_restamp
         """
     )
-    after = int(connection.execute("SELECT COUNT(*) FROM market_bars").fetchone()[0] or 0)
+    after = _scalar(connection, "SELECT COUNT(*) FROM market_bars")
     connection.execute("DROP TABLE market_bars_restamp")
     connection.execute(
         "INSERT OR REPLACE INTO app_state (key, value, updated_at) VALUES (?, ?, ?)",
@@ -573,6 +584,19 @@ def create_dividends_table(connection) -> None:
         )
         """
     )
+
+def _scalar(connection, query: str, params: list[Any] | None = None) -> int:
+    """One integer from a one-row query, with the result fully consumed.
+
+    Never ``fetchone()`` on a connection that is used again afterwards: DuckDB 2.0 treats a
+    result fetched part-way as still open, and the next ``register()`` on that connection
+    fails with "connection has an unfinished result". Because ``initialize_schema`` ran such a
+    read on every fresh connection, every bar write after the DuckDB 2.0 upgrade was refused --
+    the cache silently stopped at the last pre-upgrade session while every run re-fetched.
+    """
+    rows = connection.execute(query, params or []).fetchall()
+    return int((rows[0][0] if rows else 0) or 0)
+
 
 def initialize_schema(connection) -> None:
     _create_market_bars(connection)
@@ -793,7 +817,7 @@ def where_clause(clauses: list[str]) -> str:
 
 def count_and_delete(connection: Any, table: str, where: str, params: list[Any]) -> int:
     """Delete rows matching ``where``/``params`` from ``table``, returning how many were dropped."""
-    deleted = int(connection.execute(f"SELECT COUNT(*) FROM {table} {where}", params).fetchone()[0] or 0)
+    deleted = _scalar(connection, f"SELECT COUNT(*) FROM {table} {where}", params)
     connection.execute(f"DELETE FROM {table} {where}", params)
     return deleted
 

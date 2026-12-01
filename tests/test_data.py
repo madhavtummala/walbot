@@ -533,3 +533,41 @@ def test_an_unrelated_error_is_not_retried(tmp_path, monkeypatch) -> None:
     with pytest.raises(RuntimeError, match="no such table"):
         duckdb_store._open_with_retry(broken, "x.duckdb")
     assert attempts["n"] == 1
+
+
+def test_bars_are_stored_on_a_fresh_connection(tmp_path) -> None:
+    """Every bar write goes through a fresh connection that has just run ``initialize_schema``.
+
+    Under DuckDB 2.0 a result read with ``fetchone()`` stays "unfinished", and the next
+    ``register()`` on that connection is refused. The schema-version check did exactly that,
+    so every write after the upgrade failed and the cache froze at its last session. Two writes
+    in a row -- the second on a database whose migration already ran -- is the failing shape.
+    """
+    db_path = str(tmp_path / "fresh.duckdb")
+    duckdb_store.write_market_bars("schwab", "SPY", 1440, _bars(["2026-01-02"]), db_path=db_path)
+    written = duckdb_store.write_market_bars("schwab", "SPY", 1440, _bars(["2026-01-05"]), db_path=db_path)
+
+    assert written == 1
+    stored = duckdb_store.read_bars("SPY", interval_minutes=1440, provider="schwab", db_path=db_path)
+    assert len(stored) == 2
+
+
+def test_an_in_process_handle_conflict_is_waited_out(monkeypatch) -> None:
+    """Another thread's connection opened read-only blocks a read-write open in this process
+    until it closes. That is a lock like any other -- failing on it lost the Schwab consent
+    nonce and sent the callback to "no authorization in progress"."""
+    monkeypatch.setattr(duckdb_store, "LOCK_RETRY_SECONDS", 0.01)
+    attempts = {"n": 0}
+
+    def flaky():
+        attempts["n"] += 1
+        if attempts["n"] < 2:
+            raise RuntimeError(
+                'Resource In Use Error: Unique file handle conflict: Cannot attach "walbot" - '
+                'the database file "/data/walbot.duckdb" is already attached by database "walbot"'
+            )
+        return "connection"
+
+    assert duckdb_store._open_with_retry(flaky, "walbot.duckdb") == "connection"
+    assert attempts["n"] == 2
+
