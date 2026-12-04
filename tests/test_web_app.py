@@ -662,3 +662,11 @@ def test_the_gate_panel_reads_at_the_table_it_expands_from() -> None:
     # The verdict is a label on that row, so it sits one step under it rather than beside it.
     verdict = app_css[app_css.index(".gateVerdict {"):app_css.index(".gateItem.is-pass")]
     assert "font-size: 10px;" in verdict
+
+
+def test_backtest_window_can_be_picked_by_dates() -> None:
+    app_js, _, _ = _assets()
+
+    assert 'id="backtestStartInput"' in app_js and 'id="backtestEndInput"' in app_js
+    # Two dates in order make the same kind of address a preset does, so it caches and reloads alike.
+    assert "if (backtestDateRange(period)) configureBacktestPeriod(period);" in app_js

@@ -712,3 +712,18 @@ def test_every_broker_that_knows_its_opening_value_reports_a_day_pl() -> None:
         assert _brokerage_positions(Cfg(), "paper")["day_pl"] is None
     finally:
         pipeline.resolve_brokerage = original
+
+
+def test_an_explicit_date_window_is_bounded_on_both_ends() -> None:
+    period = "2022-01-03:2022-10-12"
+    assert backtest_module._period_start(period) == pd.Timestamp("2022-01-03", tz="UTC")
+    assert backtest_module._date_range(period)[1] == pd.Timestamp("2022-10-12", tz="UTC")
+    assert backtest_module._period_label(period) == "2022-01-03 → 2022-10-12"
+    # Deep enough to reach back to the start, since fetches count back from today.
+    assert backtest_module._period_row_count(period) > 4 * 252
+    assert backtest_module._date_range("2022-10-12:2022-01-03") is None
+
+
+def test_a_reversed_date_window_is_refused_before_any_work() -> None:
+    payload = backtest_payload({"strategy": "rally_rotation", "period": "2022-10-12:2022-01-03"})
+    assert payload["error"] and not payload["cached"]

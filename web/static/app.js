@@ -1272,12 +1272,21 @@ function isBacktestPayload(payload) {
   return Boolean(payload && typeof payload === "object" && Array.isArray(payload.rows));
 }
 
+//: An explicit window, ``YYYY-MM-DD:YYYY-MM-DD``, as [start, end] -- or null for ``Nm``.
+function backtestDateRange(period) {
+  const match = String(period || "").trim().match(/^(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/);
+  return match && match[1] < match[2] ? [match[1], match[2]] : null;
+}
+
 function normalizeBacktestPeriod(period) {
   const normalized = String(period || "").trim().toLowerCase();
+  if (backtestDateRange(normalized)) return normalized;
   return /^[1-9][0-9]*m$/.test(normalized) ? normalized : "3m";
 }
 
 function backtestPeriodLabel(period) {
+  const range = backtestDateRange(period);
+  if (range) return `${range[0]} → ${range[1]}`;
   const match = normalizeBacktestPeriod(period).match(/^([1-9][0-9]*)m$/);
   return match ? `${match[1]}M` : "3M";
 }
@@ -1614,7 +1623,8 @@ function backtestStatusLabel(backtest, loading) {
 function backtestCaptionText(backtest, loading) {
   if (backtest?.error) return backtest.error;
   if (isBacktestPayload(backtest)) {
-    return "";
+    const missing = backtest.not_listed || [];
+    return missing.length ? `Not trading yet at the start, so left out: ${missing.join(", ")}` : "";
   }
   const label = backtestPeriodLabel(routeBacktestPeriod());
   // Not "no backtest yet": arriving here started one, so the honest report is that it is
@@ -2165,7 +2175,7 @@ function currentRoute() {
     // lives in the address so that a reload lands on the window you were looking at, and so a
     // period change is a navigation -- which is what lets it behave like every other visit:
     // cached curve shown at once, recompute behind it.
-    const period = tab === "backtest" && parts[3] ? normalizeBacktestPeriod(parts[3]) : "";
+    const period = tab === "backtest" && parts[3] ? normalizeBacktestPeriod(decodeURIComponent(parts[3])) : "";
     return { page: "algo", id: decodeURIComponent(parts[1]), tab, period };
   }
   if ((parts[0] === "account" || parts[0] === "target") && parts[1]) {
@@ -3055,7 +3065,10 @@ function renderBacktestTab(body, strategy) {
             ${BACKTEST_PERIOD_CHOICES.map((period) => `
               <option value="${escapeHtml(period)}"${period === routeBacktestPeriod() ? " selected" : ""}>${escapeHtml(backtestPeriodLabel(period))}</option>
             `).join("")}
+            ${backtestDateRange(routeBacktestPeriod()) ? `<option value="" selected disabled>Dates</option>` : ""}
           </select>
+          <input class="ctl" type="date" id="backtestStartInput" aria-label="Backtest start date" value="${escapeHtml(backtestDateRange(routeBacktestPeriod())?.[0] || "")}">
+          <input class="ctl" type="date" id="backtestEndInput" aria-label="Backtest end date" value="${escapeHtml(backtestDateRange(routeBacktestPeriod())?.[1] || "")}">
         </div>
       </div>
       <div class="metricRow">
@@ -3562,6 +3575,11 @@ function wireEvents() {
       // visit, so there is nothing to force or fetch here -- this used to paint and probe by
       // hand because the period lived in a global the address knew nothing about.
       configureBacktestPeriod(event.target.value);
+    }
+    if (event.target.id === "backtestStartInput" || event.target.id === "backtestEndInput") {
+      // Both dates set and in order is a window; anything less waits for the other input.
+      const period = `${$("#backtestStartInput")?.value || ""}:${$("#backtestEndInput")?.value || ""}`;
+      if (backtestDateRange(period)) configureBacktestPeriod(period);
     }
   });
 
