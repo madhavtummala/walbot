@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...algorithms.ids import LEGACY_ALGORITHM_IDS, canonical_algorithm_id
+from ...algorithms.ids import canonical_algorithm_id
 
 import os
 from dataclasses import dataclass, field
@@ -101,11 +101,6 @@ def get_config(account_id: str | None = None, strategy_id: str | None = None) ->
 
     selected_strategy_id = canonical_algorithm_id(str(strategy_id or DEFAULT_STRATEGY_ID))
     algorithm = _section(algorithm_configs, selected_strategy_id)
-    for legacy_id in LEGACY_ALGORITHM_IDS.get(selected_strategy_id, []):
-        # A renamed algorithm's tuning may still be filed under its old id.
-        if algorithm:
-            break
-        algorithm = _section(algorithm_configs, legacy_id)
     algorithm_bot = _section(raw_algorithm_bot_config, "algorithm_bot")
     runtime = _section(raw_algorithm_bot_config, "runtime")
     social = _section(raw_algorithm_bot_config, "social")

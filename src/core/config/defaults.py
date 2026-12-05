@@ -57,15 +57,8 @@ ALPHA_VANTAGE_NEWS_LOOKBACK_DAYS = 30
 ALPHA_VANTAGE_NEWS_LIMIT = 50
 ALPHA_VANTAGE_MAX_SYMBOLS = 20
 ALPHA_VANTAGE_REQUEST_DELAY_SECONDS = 0.0
-#: One file holds every section; the per-section constants below are the pre-unification
-#: paths, kept because their env overrides still work and existing deployments migrate off them.
+#: One document holds every section, overridable with ``TRADING_CONFIG_FILE``.
 CONFIG_FILE = "config/walbot.yaml"
-ACCOUNTS_FILE = "config/accounts.yaml"
-CONNECTORS_FILE = "config/connectors.yaml"
-ALGORITHMS_FILE = "config/algorithms.yaml"
-ALGORITHM_BOT_FILE = "config/algorithm_bot.yaml"
-DCA_BOT_FILE = "config/dca_bot.yaml"
-UNIVERSE_FILE = "config/universe.yaml"
 MARKET_DATA_PROVIDER_ORDER: list[str] = []
 INTRADAY_MARKET_DATA_PROVIDER_ORDER: list[str] = ["yfinance"]
 EOD_MARKET_DATA_PROVIDER_ORDER: list[str] = []
@@ -82,7 +75,7 @@ ALGORITHM_IDS = {
     "options_spread",
 }
 
-#: Used wherever no strategy was selected, and as the fallback for a retired id.
+#: Used wherever no strategy was selected.
 DEFAULT_STRATEGY_ID = "rally_rotation"
 
 

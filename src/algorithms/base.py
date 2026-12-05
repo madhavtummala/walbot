@@ -20,7 +20,6 @@ from ..core.interfaces import (
 )
 from ..core.pipeline import place_orders
 from ..data.state_store import algorithm_state_key, save_state
-from .ids import LEGACY_ALGORITHM_IDS
 
 logger = logging.getLogger(__name__)
 
@@ -170,15 +169,11 @@ class BaseAlgorithm:
     def from_config(cls, config: Dict[str, Any]) -> BaseAlgorithm:
         return cls(config)
 
-    def _ids_with_legacy(self) -> tuple[str, ...]:
-        """This algorithm's id plus any retired ids that still resolve to it."""
-        return (self.algorithm_id, *LEGACY_ALGORITHM_IDS.get(self.algorithm_id, []))
-
     def tuning(self, config: Any) -> Any:
         """This algorithm's knobs, read from its own config section and coerced by type."""
         if self.tuning_class is None:
             raise NotImplementedError(f"{type(self).__name__} declares no tuning_class")
-        return load_tuning(self.tuning_class, tuning_section(config, *self._ids_with_legacy()))
+        return load_tuning(self.tuning_class, tuning_section(config, self.algorithm_id))
 
     def requirements(self, config: Any, current_positions: Dict[str, int]) -> AlgorithmRequirements:
         """What data this algorithm needs, so the caller can load it once and hand it over."""
@@ -191,7 +186,7 @@ class BaseAlgorithm:
         reads extra configuration beyond its tuning section overrides this to include it.
         """
         return {
-            "tuning": tuning_section(config, *self._ids_with_legacy()),
+            "tuning": tuning_section(config, self.algorithm_id),
             "symbols": list(getattr(config, "symbols", []) or []),
         }
 

@@ -132,21 +132,3 @@ def test_live_runner_exits_when_market_clock_is_closed(monkeypatch) -> None:
 
     assert not called["data_client"]
 
-
-def test_every_retired_id_still_resolves_to_its_algorithm() -> None:
-    """Retired ids still resolve to their current algorithm."""
-    from src.algorithms.registry import ALGORITHM_ALIASES, canonical_algorithm_id
-
-    for retired, current in ALGORITHM_ALIASES.items():
-        assert canonical_algorithm_id(retired) == current
-        assert get_algorithm_class(retired) is get_algorithm_class(current)
-
-
-def test_renamed_algorithm_still_reads_tuning_saved_under_an_older_id() -> None:
-    """The reverse alias map has to keep every retired id so saved tuning does not revert to defaults."""
-    from src.algorithms.registry import ALGORITHM_ALIASES, LEGACY_ALGORITHM_IDS, canonical_algorithm_id
-
-    for retired, current in ALGORITHM_ALIASES.items():
-        assert canonical_algorithm_id(retired) == current
-        assert get_algorithm_class(retired) is get_algorithm_class(current)
-        assert retired in LEGACY_ALGORITHM_IDS[current]

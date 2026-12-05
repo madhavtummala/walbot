@@ -105,20 +105,6 @@ def test_an_unconfigured_plan_buys_nothing_rather_than_a_built_in_basket() -> No
     assert sanitize_plan(raw_plan(_Config(), "dippy_dca"), UNIVERSE)["buy"]["items"] == []
 
 
-def test_a_plan_saved_under_a_retired_id_is_still_read() -> None:
-    """Tuning already falls back to a retired section name; the plan has to as well, or a
-    renamed algorithm keeps running with its knobs and an empty board -- buying nothing."""
-
-    class _Config:
-        algorithm_configs = {
-            "bursty_dca": {"plan": {"buy": {"items": [{"symbol": "QQQ", "amount": 25.0}]}}},
-            "options_flip": {"plan": {"call": {"items": [{"symbol": "SPY", "amount": 500.0}]}}},
-        }
-
-    assert raw_plan(_Config(), "dippy_dca")["buy"]["items"][0]["symbol"] == "QQQ"
-    assert raw_plan(_Config(), "options_spread")["call"]["items"][0]["amount"] == 500.0
-
-
 def test_unknown_plan_symbols_surfaces_what_sanitising_drops() -> None:
     """A typo is otherwise invisible: the row never appears and the money is never spent."""
     raw = {"buy": {"items": [{"symbol": "SPY", "amount": 10}, {"symbol": "NOPE", "amount": 10}]},

@@ -39,7 +39,7 @@ const PAYLOADS = {
   "/api/activity": { account_id: "paper", rows: [], error: "" },
   "/api/algorithm-activity": { strategy: "dippy_dca", rows: [{ submitted_at: "2026-08-13T14:00:00+00:00", strategy: "dippy_dca", account_id: "paper", symbol: "SPY", side: "buy", quantity: 2, status: "submitted", reason: "" }] },
   "/api/schwab/auth": { configured: false, connector_enabled: true, state: "unconfigured", detail: "Schwab is not configured: missing SCHWAB_APP_KEY." },
-  "/api/algorithm-config": { strategy: "rally_rotation", config_key: "rally_rotation", config: { max_positions: 3 } },
+  "/api/algorithm-config": { strategy: "rally_rotation", config: { max_positions: 3 } },
 };
 global.fetch = async (url) => {
   const path = String(url).split("?")[0];

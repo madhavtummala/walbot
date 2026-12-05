@@ -32,9 +32,8 @@ services:
       - "${WALBOT_BIND:-127.0.0.1}:${WALBOT_MCP_PORT:-9091}:8001"
 
     volumes:
-      # config/ holds walbot.yaml -- seeded from the image on first start, and migrated from
-      # the older per-section files if the volume still has them. data/ holds the DuckDB
-      # store: price cache, Schwab token, DCA accrual, order journal.
+      # config/ holds walbot.yaml -- seeded from the image's template on first start. data/
+      # holds the DuckDB store: price cache, Schwab token, DCA accrual, order journal.
       - ${WALBOT_RUNTIME:-./walbot}/config:/config
       - ${WALBOT_RUNTIME:-./walbot}/data:/data
 

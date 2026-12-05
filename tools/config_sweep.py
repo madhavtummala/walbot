@@ -37,7 +37,6 @@ from typing import Any, Callable, Iterable
 
 import pandas as pd
 
-from src.algorithms.ids import LEGACY_ALGORITHM_IDS
 from src.algorithms.registry import get_algorithm_class
 from src.api.payloads.backtest import (
     _backtest_starting_equity,
@@ -395,14 +394,8 @@ def deployed_tuning(algorithm_id: str) -> dict[str, Any]:
     Read rather than restated. A hand-copied baseline is a baseline for a configuration nobody
     is running, and every comparison against it inherits the mistake -- the first draft of this
     file quietly disagreed with the deployed file on six keys.
-
-    Every id the algorithm has had, in the same order the algorithm itself reads them. Asking
-    for only the current one could silently return ``{}`` for a renamed algorithm whose tuning
-    is still filed under its old id -- so its whole sweep would run against code defaults
-    while reporting them as the deployed baseline.
     """
-    ids = [algorithm_id, *LEGACY_ALGORITHM_IDS.get(algorithm_id, [])]
-    return dict(tuning_section(get_config(strategy_id=algorithm_id), *ids))
+    return dict(tuning_section(get_config(strategy_id=algorithm_id), algorithm_id))
 
 
 def _dual_baseline() -> dict[str, Any]:

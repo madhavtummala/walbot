@@ -23,21 +23,15 @@ CONFIG_TEMPLATE_FILENAME = "walbot.yaml.sample"
 def prepare_config() -> str:
     """Make sure the mounted volume has a config file, and say what was done.
 
-    Three cases, in order: an existing unified file is left alone; a volume still holding the
-    seven pre-unification files is migrated into one, preserving tuning and DCA accrual; an
-    empty volume is seeded from the image defaults -- which since the live config stopped being
-    committed means the template, leaving a first-run container to be configured rather than
-    started on somebody else's accounts.
+    An existing file is left alone; an empty volume is seeded from the image defaults -- which
+    since the live config stopped being committed means the template, leaving a first-run
+    container to be configured rather than started on somebody else's accounts.
     """
-    from src.core.config import config_file_path, migrate_legacy_config
+    from src.core.config import config_file_path
 
     target = config_file_path()
     if target.exists():
         return ""
-
-    migrated = migrate_legacy_config()
-    if migrated is not None:
-        return f"Merged the previous per-section config files into {migrated}"
 
     # A real config first, for an image built with one present, then the shipped template.
     for name in (CONFIG_FILENAME, CONFIG_TEMPLATE_FILENAME):

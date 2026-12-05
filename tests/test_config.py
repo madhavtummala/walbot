@@ -3,43 +3,33 @@ from __future__ import annotations
 from src.core.config import get_config
 
 
+def _write_config(tmp_path, monkeypatch, body: str):
+    """One document holds every section, so a test writes one file and points the loader at it."""
+    path = tmp_path / "walbot.yaml"
+    path.write_text(body, encoding="utf-8")
+    monkeypatch.setenv("TRADING_CONFIG_FILE", str(path))
+    return path
+
+
 def test_get_config_reads_yaml_accounts_and_knobs(tmp_path, monkeypatch) -> None:
-    algorithm_bot_path = tmp_path / "algorithm_bot.yaml"
-    algorithms_path = tmp_path / "algorithms.yaml"
-    universe_path = tmp_path / "universe.yaml"
-    accounts_path = tmp_path / "accounts.yaml"
-    connectors_path = tmp_path / "connectors.yaml"
-    algorithm_bot_path.write_text(
+    _write_config(
+        tmp_path,
+        monkeypatch,
         """
 runtime:
   kill_switch: true
   backtest_period: 4m
 social:
   trends_csv: data/custom_social.csv
-""",
-        encoding="utf-8",
-    )
-    algorithms_path.write_text(
-        """
 algorithms:
   rally_rotation:
     momentum_lookback_days: 42
     rebalance_threshold: 0.05
-""",
-        encoding="utf-8",
-    )
-    universe_path.write_text(
-        """
 tradable_universe:
   master_list: missing_tradables.csv
   symbols:
     - AAA
     - BBB
-""",
-        encoding="utf-8",
-    )
-    accounts_path.write_text(
-        """
 default: paper
 accounts:
   items:
@@ -55,11 +45,6 @@ accounts:
       api_secret: second-secret
       base_url: https://example.invalid
       data_feed: sip
-""",
-        encoding="utf-8",
-    )
-    connectors_path.write_text(
-        """
 data_sources:
   market_data:
     cache_ttl_seconds: 15
@@ -75,13 +60,7 @@ data_sources:
     providers:
       stocktwits:
 """,
-        encoding="utf-8",
     )
-    monkeypatch.setenv("TRADING_ALGORITHM_BOT_FILE", str(algorithm_bot_path))
-    monkeypatch.setenv("TRADING_ALGORITHMS_FILE", str(algorithms_path))
-    monkeypatch.setenv("TRADING_UNIVERSE_FILE", str(universe_path))
-    monkeypatch.setenv("TRADING_ACCOUNTS_FILE", str(accounts_path))
-    monkeypatch.setenv("TRADING_CONNECTORS_FILE", str(connectors_path))
     monkeypatch.delenv("KILL_SWITCH", raising=False)
     monkeypatch.delenv("ALPHA_VANTAGE_NEWS_CSV", raising=False)
 
@@ -118,19 +97,13 @@ data_sources:
 
 
 def test_get_config_reads_alpaca_connector_auth_from_connectors(tmp_path, monkeypatch) -> None:
-    universe_path = tmp_path / "universe.yaml"
-    accounts_path = tmp_path / "accounts.yaml"
-    connectors_path = tmp_path / "connectors.yaml"
-    universe_path.write_text(
+    _write_config(
+        tmp_path,
+        monkeypatch,
         """
 tradable_universe:
   symbols:
     - AAA
-""",
-        encoding="utf-8",
-    )
-    accounts_path.write_text(
-        """
 accounts:
   items:
     paper:
@@ -139,11 +112,6 @@ accounts:
       api_secret: paper-secret
       base_url: https://paper-api.alpaca.markets
       data_feed: iex
-""",
-        encoding="utf-8",
-    )
-    connectors_path.write_text(
-        """
 data_sources:
   eod_market_data:
     providers:
@@ -151,11 +119,7 @@ data_sources:
         api_key_env: ALPACA_API_KEY
         api_secret_env: ALPACA_API_SECRET
 """,
-        encoding="utf-8",
     )
-    monkeypatch.setenv("TRADING_UNIVERSE_FILE", str(universe_path))
-    monkeypatch.setenv("TRADING_ACCOUNTS_FILE", str(accounts_path))
-    monkeypatch.setenv("TRADING_CONNECTORS_FILE", str(connectors_path))
     monkeypatch.setenv("ALPACA_API_KEY", "connector-key")
     monkeypatch.setenv("ALPACA_API_SECRET", "connector-secret")
 
@@ -167,32 +131,22 @@ data_sources:
     assert config.alpaca_data_api_secret == "connector-secret"
 
 
-def test_get_config_uses_empty_external_account_and_connector_files(tmp_path, monkeypatch) -> None:
-    universe_path = tmp_path / "universe.yaml"
-    accounts_path = tmp_path / "accounts.yaml"
-    connectors_path = tmp_path / "connectors.yaml"
-    universe_path.write_text(
+def test_get_config_uses_empty_account_and_connector_sections(tmp_path, monkeypatch) -> None:
+    _write_config(
+        tmp_path,
+        monkeypatch,
         """
 tradable_universe:
   symbols:
     - AAA
-""",
-        encoding="utf-8",
-    )
-    accounts_path.write_text("accounts: []\n", encoding="utf-8")
-    connectors_path.write_text(
-        """
+accounts: []
 data_sources:
   market_data:
     providers: []
   news_sentiment:
     providers: []
 """,
-        encoding="utf-8",
     )
-    monkeypatch.setenv("TRADING_UNIVERSE_FILE", str(universe_path))
-    monkeypatch.setenv("TRADING_ACCOUNTS_FILE", str(accounts_path))
-    monkeypatch.setenv("TRADING_CONNECTORS_FILE", str(connectors_path))
     monkeypatch.delenv("SYMBOLS", raising=False)
 
     config = get_config()
@@ -204,20 +158,14 @@ data_sources:
 
 
 def test_get_config_deduces_provider_order_from_provider_map(tmp_path, monkeypatch) -> None:
-    universe_path = tmp_path / "universe.yaml"
-    accounts_path = tmp_path / "accounts.yaml"
-    connectors_path = tmp_path / "connectors.yaml"
-    universe_path.write_text(
+    _write_config(
+        tmp_path,
+        monkeypatch,
         """
 tradable_universe:
   symbols:
     - AAA
-""",
-        encoding="utf-8",
-    )
-    accounts_path.write_text("accounts: []\n", encoding="utf-8")
-    connectors_path.write_text(
-        """
+accounts: []
 data_sources:
   market_data:
     providers:
@@ -227,11 +175,7 @@ data_sources:
     providers:
       stocktwits:
 """,
-        encoding="utf-8",
     )
-    monkeypatch.setenv("TRADING_UNIVERSE_FILE", str(universe_path))
-    monkeypatch.setenv("TRADING_ACCOUNTS_FILE", str(accounts_path))
-    monkeypatch.setenv("TRADING_CONNECTORS_FILE", str(connectors_path))
     monkeypatch.delenv("SYMBOLS", raising=False)
 
     config = get_config()
@@ -241,20 +185,14 @@ data_sources:
 
 
 def test_get_config_reads_new_data_source_categories(tmp_path, monkeypatch) -> None:
-    universe_path = tmp_path / "universe.yaml"
-    accounts_path = tmp_path / "accounts.yaml"
-    connectors_path = tmp_path / "connectors.yaml"
-    universe_path.write_text(
+    _write_config(
+        tmp_path,
+        monkeypatch,
         """
 tradable_universe:
   symbols:
     - AAA
-""",
-        encoding="utf-8",
-    )
-    accounts_path.write_text("accounts: []\n", encoding="utf-8")
-    connectors_path.write_text(
-        """
+accounts: []
 data_sources:
   intraday_market_data:
     cache_ttl_seconds: 7
@@ -271,11 +209,7 @@ data_sources:
     providers:
       newsapi:
 """,
-        encoding="utf-8",
     )
-    monkeypatch.setenv("TRADING_UNIVERSE_FILE", str(universe_path))
-    monkeypatch.setenv("TRADING_ACCOUNTS_FILE", str(accounts_path))
-    monkeypatch.setenv("TRADING_CONNECTORS_FILE", str(connectors_path))
     monkeypatch.delenv("SYMBOLS", raising=False)
 
     config = get_config()
@@ -288,50 +222,28 @@ data_sources:
     assert config.sentiment_data_cache_ttl_seconds == 13
 
 
-def test_get_config_reads_split_bot_and_universe_files(tmp_path, monkeypatch) -> None:
-    algorithm_bot_path = tmp_path / "algorithm_bot.yaml"
-    algorithms_path = tmp_path / "algorithms.yaml"
-    dca_bot_path = tmp_path / "dca_bot.yaml"
-    universe_path = tmp_path / "universe.yaml"
-    accounts_path = tmp_path / "accounts.yaml"
-    connectors_path = tmp_path / "connectors.yaml"
-    algorithm_bot_path.write_text(
+def test_get_config_reads_tuning_for_the_selected_algorithm(tmp_path, monkeypatch) -> None:
+    _write_config(
+        tmp_path,
+        monkeypatch,
         """
 runtime:
   kill_switch: false
 algorithm_bot:
-""",
-        encoding="utf-8",
-    )
-    algorithms_path.write_text(
-        """
 algorithms:
   rally_rotation:
     momentum_lookback_days: 126
     rebalance_threshold: 0.07
-""",
-        encoding="utf-8",
-    )
-    dca_bot_path.write_text("dca_bot: {}\n", encoding="utf-8")
-    universe_path.write_text(
-        """
 tradable_universe:
   master_list: missing_tradables.csv
   symbols:
     - SPY
     - QQQ
     - GLD
+accounts: []
+data_sources: {}
 """,
-        encoding="utf-8",
     )
-    accounts_path.write_text("accounts: []\n", encoding="utf-8")
-    connectors_path.write_text("data_sources: {}\n", encoding="utf-8")
-    monkeypatch.setenv("TRADING_ALGORITHM_BOT_FILE", str(algorithm_bot_path))
-    monkeypatch.setenv("TRADING_ALGORITHMS_FILE", str(algorithms_path))
-    monkeypatch.setenv("TRADING_DCA_BOT_FILE", str(dca_bot_path))
-    monkeypatch.setenv("TRADING_UNIVERSE_FILE", str(universe_path))
-    monkeypatch.setenv("TRADING_ACCOUNTS_FILE", str(accounts_path))
-    monkeypatch.setenv("TRADING_CONNECTORS_FILE", str(connectors_path))
     monkeypatch.delenv("SYMBOLS", raising=False)
 
     config = get_config(strategy_id="rally_rotation")

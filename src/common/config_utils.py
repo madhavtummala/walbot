@@ -147,20 +147,13 @@ def as_symbol(value: Any, default: str = "") -> str:
     return as_text(value, default).upper()
 
 
-def tuning_section(config: Any, *algorithm_ids: str) -> dict[str, Any]:
-    """The saved tuning for an algorithm, from the first id that has any.
-
-    Several ids because an algorithm can be renamed while the config on disk keeps the old key.
-    Reading them in order is what lets a rename not silently discard someone's tuning.
-    """
+def tuning_section(config: Any, algorithm_id: str) -> dict[str, Any]:
+    """The saved tuning for an algorithm, from the section keyed by its id."""
     sections = getattr(config, "algorithm_configs", None)
     if not isinstance(sections, dict):
         return {}
-    for algorithm_id in algorithm_ids:
-        section = sections.get(algorithm_id)
-        if isinstance(section, dict) and section:
-            return section
-    return {}
+    section = sections.get(algorithm_id)
+    return section if isinstance(section, dict) and section else {}
 
 
 #: The config key holding an algorithm's nested plan. Not a tuning knob -- it is a structure,
@@ -179,18 +172,10 @@ def raw_plan(config: Any, algorithm_id: str, key: str = PLAN_KEY) -> dict[str, A
     Unsanitized because two callers want different things from it: sanitizing for the universe
     here would make "which configured symbols are *not* tradable?" unanswerable. No plan
     configured means buy nothing, never a built-in fallback basket.
-
-    A section still saved under a retired id is read as this one's, the same way its tuning is:
-    otherwise a rename leaves the knobs applied and the plan silently empty.
     """
-    from ..algorithms.ids import LEGACY_ALGORITHM_IDS
-
     sections = getattr(config, "algorithm_configs", {}) or {}
-    for name in (algorithm_id, *LEGACY_ALGORITHM_IDS.get(algorithm_id, [])):
-        plan = (sections.get(name) or {}).get(key)
-        if isinstance(plan, dict):
-            return plan
-    return {}
+    plan = (sections.get(algorithm_id) or {}).get(key)
+    return plan if isinstance(plan, dict) else {}
 
 
 def as_symbol_map(value: Any, default: Mapping[str, str] | None = None) -> dict[str, str]:
