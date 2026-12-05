@@ -11,7 +11,7 @@ Three kinds of row, and the distinction is the whole point of doing this with a 
 than a DELETE:
 
 *Renamed* -- the algorithm still exists and the value still means something, so it is copied to
-the key the code now reads. Only Bursty DCA's accrual qualifies, and it is real banked money.
+the key the code now reads. Only Dippy DCA's accrual qualifies, and it is real banked money.
 
 *Orphaned* -- written by an algorithm that no longer exists (``dca``, ``defensive_momentum``),
 or by a key format nothing reads. Dropped.
@@ -33,8 +33,8 @@ from typing import Any
 
 import duckdb
 
-from src.algorithms.bursty_dca.algorithm import SymbolState
-from src.algorithms.bursty_dca.config import plan_budgets, raw_plan, sanitize_plan
+from src.algorithms.dippy_dca.algorithm import SymbolState
+from src.algorithms.dippy_dca.config import plan_budgets, raw_plan, sanitize_plan
 from src.algorithms.registry import ALGORITHMS
 from src.core.config import get_config
 from src.data.state_store import STATE_DUCKDB_PATH, algorithm_state_key
@@ -44,9 +44,9 @@ from src.data.universe import tradable_symbols
 #: over; the rest are listed here so the report can say *why* a row is being dropped rather
 #: than leaving it to the reader to notice the id is gone.
 LEGACY_STATE_KEYS = {
-    "dca_accrual:bursty_dca:paper": ("bursty_dca", "paper"),
-    "dca_accrual:bursty_dca:schwab_individual": ("bursty_dca", "schwab_individual"),
-    "dca_accrual:bursty_dca:local_paper": ("bursty_dca", "local_paper"),
+    "dca_accrual:bursty_dca:paper": ("dippy_dca", "paper"),
+    "dca_accrual:bursty_dca:schwab_individual": ("dippy_dca", "schwab_individual"),
+    "dca_accrual:bursty_dca:local_paper": ("dippy_dca", "local_paper"),
     "dca_accrual:dca:paper": ("dca", "paper"),
     "dca_accrual:dca:local_paper": ("dca", "local_paper"),
     "rally_rotation_runtime:paper": ("rally_rotation", "paper"),
@@ -63,7 +63,7 @@ DEAD_STATE_KEYS = (
 
 
 def _plan_symbols(config: Any) -> set[str]:
-    return set(plan_budgets(sanitize_plan(raw_plan(config, "bursty_dca"), tradable_symbols(config))))
+    return set(plan_budgets(sanitize_plan(raw_plan(config, "dippy_dca"), tradable_symbols(config))))
 
 
 def _carry_over(algorithm_id: str, value: str, plan: set[str]) -> dict[str, Any] | None:
@@ -74,7 +74,7 @@ def _carry_over(algorithm_id: str, value: str, plan: set[str]) -> dict[str, Any]
     now keys on market days. Carrying it would let the old five-fires-a-session inflation
     survive as if it were five days of evidence.
     """
-    if algorithm_id not in ALGORITHMS or algorithm_id != "bursty_dca":
+    if algorithm_id not in ALGORITHMS or algorithm_id != "dippy_dca":
         return None
     accrual = json.loads(value)
     if not isinstance(accrual, dict):
@@ -133,7 +133,7 @@ def prune(connection: Any, *, dry_run: bool) -> list[str]:
     # the dataclass is what makes "matches the current code" true of the contents and not just
     # of the key.
     for key, value in connection.execute(
-        "select key, value from app_state where key like 'algorithm_state:bursty_dca:%' order by key"
+        "select key, value from app_state where key like 'algorithm_state:dippy_dca:%' order by key"
     ).fetchall():
         stored = json.loads(value)
         clean = {symbol: SymbolState.from_dict(state).as_dict() for symbol, state in stored.items()}

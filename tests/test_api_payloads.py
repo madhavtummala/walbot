@@ -5,9 +5,8 @@ import pytest
 
 from src.api import api_payloads as api_payloads
 from src.core import market_context, runner
-from src.algorithms.bursty_dca import algorithm as dca_algorithm
-from src.algorithms.bursty_dca.algorithm import MAX_SIGMA
-from src.algorithms.bursty_dca.config import BurstyConfig
+from src.algorithms.dippy_dca import algorithm as dca_algorithm
+from src.algorithms.dippy_dca.config import DippyConfig
 from src.core.config import Config
 from src.api.payloads import algorithms as algorithms_module
 from src.api.payloads import backtest as backtest_module
@@ -193,7 +192,7 @@ tradable_universe:
 def test_a_plan_carries_only_what_to_buy_and_how_much() -> None:
     """Cadence lives on the algorithm class and the on/off switch is the deployment's, so a plan
     carrying either would be a second source of truth that nothing reads."""
-    from src.algorithms.bursty_dca.config import sanitize_plan
+    from src.algorithms.dippy_dca.config import sanitize_plan
 
     plan = sanitize_plan(
         {"enabled": True, "frequency": "1hr", "schedule_pattern": "0 9 * * 1-5",
@@ -225,14 +224,14 @@ def test_save_controls_payload_does_not_wake_runtimes(tmp_path, monkeypatch) -> 
         {
             "controls": {
                 "deployments": [
-                    {"algorithm": "bursty_dca", "account_id": "local_paper", "enabled": True, "cron": ""}
+                    {"algorithm": "dippy_dca", "account_id": "local_paper", "enabled": True, "cron": ""}
                 ]
             }
         }
     )
 
     saved = payload["controls"]["deployments"]
-    assert [d["algorithm"] for d in saved] == ["bursty_dca"]
+    assert [d["algorithm"] for d in saved] == ["dippy_dca"]
     assert saved[0]["enabled"] is True
     # Asserted on the module that owns the controls payload: ``api_payloads`` is a facade and
     # forwards only the names it exports, so a runtime handle would not be visible through it.
@@ -399,7 +398,8 @@ class _EmptyBook:
 
 def test_none_strategy_resolves_to_dca(monkeypatch) -> None:
     """The retired "None" card always meant "just run DCA", so its saved id maps there."""
-    assert canonical_algorithm_id("none") == "bursty_dca"
+    assert canonical_algorithm_id("none") == "dippy_dca"
+    assert canonical_algorithm_id("bursty_dca") == "dippy_dca"
 
 
 def test_dca_view_states_its_planned_total(monkeypatch, run_lazy_inline) -> None:
@@ -414,8 +414,8 @@ def test_dca_view_states_its_planned_total(monkeypatch, run_lazy_inline) -> None
         "sell": {"items": []},
     }
     _patch_payloads(monkeypatch, "universe_payload", lambda: {"rows": [{"symbol": "SPY"}]})
-    monkeypatch.setattr(dca_algorithm.BurstyDCAAlgorithm, "budget_plan", lambda self, config: plan)
-    monkeypatch.setattr(dca_algorithm.BurstyDCAAlgorithm, "_unknown_symbols", lambda self: [])
+    monkeypatch.setattr(dca_algorithm.DippyDCAAlgorithm, "budget_plan", lambda self, config: plan)
+    monkeypatch.setattr(dca_algorithm.DippyDCAAlgorithm, "_unknown_symbols", lambda self: [])
     monkeypatch.setattr(market_context, "create_data_client", lambda config: object())
     # The view runs the algorithm, and a plan is sized against a real book -- so the read goes
     # through a brokerage even though nothing is placed.
@@ -432,8 +432,8 @@ def test_dca_view_states_its_planned_total(monkeypatch, run_lazy_inline) -> None
         # the run, and the view is read back once it has landed. Inline so "once it has landed"
         # is deterministic here rather than a sleep.
         run_lazy_inline(algorithms_module.SIGNALS)
-        strategy_signals_payload("bursty_dca", body={"refresh": True})
-        payload = strategy_signals_payload("bursty_dca")
+        strategy_signals_payload("dippy_dca", body={"refresh": True})
+        payload = strategy_signals_payload("dippy_dca")
 
     rows = {row["symbol"]: row for row in payload["rows"]}
     # Asserted only as "the bucket says something": what it says with real bars is covered by
@@ -470,14 +470,14 @@ def test_signal_view_is_computed_for_the_account_the_strategy_is_deployed_on(mon
         captured["account_id"] = account_id
         return Config(symbols=["SPY"], account_id=str(account_id or ""))
 
-    monkeypatch.setattr(controls_module, "load_controls", lambda *a, **kw: _deployment_controls("bursty_dca", "local_paper"))
+    monkeypatch.setattr(controls_module, "load_controls", lambda *a, **kw: _deployment_controls("dippy_dca", "local_paper"))
     monkeypatch.setattr(strategy_config, "get_config", capturing_get_config)
 
-    assert strategy_config.config_for_strategy_view("bursty_dca").account_id == "local_paper"
+    assert strategy_config.config_for_strategy_view("dippy_dca").account_id == "local_paper"
     assert captured["account_id"] == "local_paper"
 
     # An explicit account still wins: the dashboard sends the one its own editor is writing.
-    assert strategy_config.config_for_strategy_view("bursty_dca", "paper").account_id == "paper"
+    assert strategy_config.config_for_strategy_view("dippy_dca", "paper").account_id == "paper"
 
 
 def test_signal_view_survives_a_deployment_naming_a_deleted_account(monkeypatch) -> None:
@@ -496,10 +496,10 @@ def test_signal_view_survives_a_deployment_naming_a_deleted_account(monkeypatch)
             raise UnknownAccountError(str(account_id), ["paper"])
         return Config(symbols=["SPY"], account_id="paper")
 
-    monkeypatch.setattr(controls_module, "load_controls", lambda *a, **kw: _deployment_controls("bursty_dca", "deleted"))
+    monkeypatch.setattr(controls_module, "load_controls", lambda *a, **kw: _deployment_controls("dippy_dca", "deleted"))
     monkeypatch.setattr(strategy_config, "get_config", strict_get_config)
 
-    assert strategy_config.config_for_strategy_view("bursty_dca").account_id == "paper"
+    assert strategy_config.config_for_strategy_view("dippy_dca").account_id == "paper"
 
 
 def test_backtest_cache_key_separates_accounts(monkeypatch) -> None:
@@ -517,9 +517,9 @@ def test_backtest_cache_key_separates_accounts(monkeypatch) -> None:
         lambda account_id=None, strategy_id=None: Config(symbols=["SPY"], account_id=str(account_id or "")),
     )
 
-    assert _cache_key("bursty_dca", "6m", "paper") != _cache_key("bursty_dca", "6m", "local_paper")
-    assert _cache_key("bursty_dca", "6m", "paper") == _cache_key("bursty_dca", "6m", "paper")
-    assert _cache_key("bursty_dca", "6m", "paper") != _cache_key("bursty_dca", "4m", "paper")
+    assert _cache_key("dippy_dca", "6m", "paper") != _cache_key("dippy_dca", "6m", "local_paper")
+    assert _cache_key("dippy_dca", "6m", "paper") == _cache_key("dippy_dca", "6m", "paper")
+    assert _cache_key("dippy_dca", "6m", "paper") != _cache_key("dippy_dca", "4m", "paper")
 
 
 def _dca_backtest_history(monkeypatch, strategy, plan, *, price=100.0, equity=100_000.0):
@@ -533,7 +533,7 @@ def _dca_backtest_history(monkeypatch, strategy, plan, *, price=100.0, equity=10
     _patch_payloads(monkeypatch, "get_config", lambda *a, **kw: config)
     _patch_payloads(monkeypatch, "create_data_client", lambda config: object())
     _patch_payloads(monkeypatch, "fetch_daily_bars", lambda syms, **kw: {s: bars[s] for s in syms})
-    monkeypatch.setattr(dca_algorithm.BurstyDCAAlgorithm, "budget_plan", lambda self, config: plan)
+    monkeypatch.setattr(dca_algorithm.DippyDCAAlgorithm, "budget_plan", lambda self, config: plan)
     monkeypatch.setattr(dca_algorithm, "broker_supports_fractional_shares", lambda account_id: True)
 
     payload = api_payloads._compute_backtest(strategy, "6m")
@@ -545,17 +545,17 @@ def test_dca_backtest_spend_rate_does_not_depend_on_cadence(monkeypatch) -> None
     would model (runs per month) x the plan, and would make a frequent cadence look better
     purely because it deployed more capital -- so the replay accrues like the live algorithm.
     """
-    from src.algorithms.bursty_dca.algorithm import BurstyDCAAlgorithm
+    from src.algorithms.dippy_dca.algorithm import DippyDCAAlgorithm
 
     # Well above the one-share floor, so the two cadences genuinely diverge in how often they
     # can act rather than both being limited by share rounding.
     budget = 3_000.0
     plan = {"buy": {"items": [{"symbol": "AAA", "amount": budget}]}, "sell": {"items": []}}
 
-    monkeypatch.setattr(BurstyDCAAlgorithm, "cron", "0 11 * * 1")   # Mondays only
-    weekly = _dca_backtest_history(monkeypatch, "bursty_dca", plan)
-    monkeypatch.setattr(BurstyDCAAlgorithm, "cron", "0 11 * * 1-5")  # every weekday
-    daily = _dca_backtest_history(monkeypatch, "bursty_dca", plan)
+    monkeypatch.setattr(DippyDCAAlgorithm, "cron", "0 11 * * 1")   # Mondays only
+    weekly = _dca_backtest_history(monkeypatch, "dippy_dca", plan)
+    monkeypatch.setattr(DippyDCAAlgorithm, "cron", "0 11 * * 1-5")  # every weekday
+    daily = _dca_backtest_history(monkeypatch, "dippy_dca", plan)
 
     weekly_total = weekly["dca_contributions"].iloc[-1]
     daily_total = daily["dca_contributions"].iloc[-1]
@@ -565,25 +565,25 @@ def test_dca_backtest_spend_rate_does_not_depend_on_cadence(monkeypatch) -> None
     # both happen to be wrong by the same amount.
     assert weekly_total == pytest.approx(daily_total, rel=0.15)
 
-    # ~6 months x $3,000/month, plus the overdraft ``spending_allowance`` deliberately permits.
-    # That overdraft is bounded by relax_months x conviction rather than growing with the
-    # horizon, which is what keeps the *rate* equal to the plan rate over a long enough run --
-    # on a six-month replay it is still a visible fraction of the total.
+    # ~6 months x $3,000/month, plus at most the reserve, which dips may spend ahead of plan.
+    # The reserve is a fixed sum rather than growing with the horizon, which is what keeps the
+    # *rate* equal to the plan rate over a long enough run -- on a six-month replay it is still
+    # a visible fraction of the total.
     six_months = 6.0 * budget
-    overdraft = BurstyConfig().relax_months * budget * (1.0 + BurstyConfig().scaling_factor * MAX_SIGMA)
+    reserve = DippyConfig().reserve_months * budget
     for total in (weekly_total, daily_total):
-        assert 0.85 * six_months <= total <= six_months + overdraft
+        assert 0.85 * six_months <= total <= six_months + reserve
 
 
 def test_dca_backtest_only_trades_on_its_scheduled_weekdays(monkeypatch) -> None:
     """The replay gates on the same cron the runtime does, so a backtest cannot model a
     different cadence than the one that will actually trade."""
-    from src.algorithms.bursty_dca.algorithm import BurstyDCAAlgorithm
+    from src.algorithms.dippy_dca.algorithm import DippyDCAAlgorithm
 
     plan = {"buy": {"items": [{"symbol": "AAA", "amount": 3_000.0}]}, "sell": {"items": []}}
 
-    monkeypatch.setattr(BurstyDCAAlgorithm, "cron", "0 11 * * 1")   # Mondays only
-    history = _dca_backtest_history(monkeypatch, "bursty_dca", plan)
+    monkeypatch.setattr(DippyDCAAlgorithm, "cron", "0 11 * * 1")   # Mondays only
+    history = _dca_backtest_history(monkeypatch, "dippy_dca", plan)
     traded = history[history["order_count"] > 0]
 
     assert not traded.empty
@@ -594,7 +594,7 @@ def test_dca_backtest_never_spends_more_cash_than_it_has(monkeypatch) -> None:
     """A budget the account cannot fund is held back, not overdrawn."""
     plan = {"buy": {"items": [{"symbol": "AAA", "amount": 5_000.0}]}, "sell": {"items": []}}
 
-    history = _dca_backtest_history(monkeypatch, "bursty_dca", plan, equity=1_000.0)
+    history = _dca_backtest_history(monkeypatch, "dippy_dca", plan, equity=1_000.0)
 
     assert (history["cash"] >= -0.01).all()
     assert history["dca_contributions"].iloc[-1] <= 1_000.0 + 0.01
@@ -613,8 +613,8 @@ def test_an_algorithm_declares_what_invalidates_its_cached_backtest() -> None:
     from src.api.payloads.backtest import _cache_key
     from src.core.config import get_config
 
-    dca = get_algorithm_class("bursty_dca").from_config(get_config(strategy_id="bursty_dca"))
-    assert "plan" in dca.config_fingerprint(get_config(strategy_id="bursty_dca"))
+    dca = get_algorithm_class("dippy_dca").from_config(get_config(strategy_id="dippy_dca"))
+    assert "plan" in dca.config_fingerprint(get_config(strategy_id="dippy_dca"))
 
     momentum = get_algorithm_class("rally_rotation").from_config(get_config(strategy_id="rally_rotation"))
     assert "plan" not in momentum.config_fingerprint(get_config(strategy_id="rally_rotation"))
@@ -622,7 +622,7 @@ def test_an_algorithm_declares_what_invalidates_its_cached_backtest() -> None:
     # Stable for the same inputs, and distinct per strategy and per period.
     assert _cache_key("rally_rotation", "6m") == _cache_key("rally_rotation", "6m")
     assert _cache_key("rally_rotation", "6m") != _cache_key("rally_rotation", "4m")
-    assert _cache_key("rally_rotation", "6m") != _cache_key("bursty_dca", "6m")
+    assert _cache_key("rally_rotation", "6m") != _cache_key("dippy_dca", "6m")
 
 
 def test_an_unknown_strategy_still_hashes_rather_than_raising() -> None:
@@ -712,3 +712,18 @@ def test_every_broker_that_knows_its_opening_value_reports_a_day_pl() -> None:
         assert _brokerage_positions(Cfg(), "paper")["day_pl"] is None
     finally:
         pipeline.resolve_brokerage = original
+
+
+def test_an_explicit_date_window_is_bounded_on_both_ends() -> None:
+    period = "2022-01-03:2022-10-12"
+    assert backtest_module._period_start(period) == pd.Timestamp("2022-01-03", tz="UTC")
+    assert backtest_module._date_range(period)[1] == pd.Timestamp("2022-10-12", tz="UTC")
+    assert backtest_module._period_label(period) == "2022-01-03 → 2022-10-12"
+    # Deep enough to reach back to the start, since fetches count back from today.
+    assert backtest_module._period_row_count(period) > 4 * 252
+    assert backtest_module._date_range("2022-10-12:2022-01-03") is None
+
+
+def test_a_reversed_date_window_is_refused_before_any_work() -> None:
+    payload = backtest_payload({"strategy": "rally_rotation", "period": "2022-10-12:2022-01-03"})
+    assert payload["error"] and not payload["cached"]

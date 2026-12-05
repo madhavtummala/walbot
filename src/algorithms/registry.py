@@ -18,7 +18,7 @@ ALGORITHMS: Registry[BaseAlgorithm] = Registry(
     "algorithm",
     BaseAlgorithm,
     {
-        "bursty_dca": "src.algorithms.bursty_dca.algorithm:BurstyDCAAlgorithm",
+        "dippy_dca": "src.algorithms.dippy_dca.algorithm:DippyDCAAlgorithm",
         "rally_rotation": "src.algorithms.rally_rotation.algorithm:RallyRotationAlgorithm",
         "options_spread": "src.algorithms.options_spread.algorithm:OptionsSpreadAlgorithm",
     },

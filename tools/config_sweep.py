@@ -476,52 +476,31 @@ def dual_wide() -> list[tuple[str, dict[str, Any]]]:
     return variants
 
 
-def bursty_axes() -> list[tuple[str, dict[str, Any]]]:
-    """Bursty DCA's sizing parameters, one axis at a time from deployed.
-
-    The sizing model is ``size = budget x conviction(z) x willingness(backlog)``:
-    ``conviction = 1 + scaling_factor x z`` over ``regime_ma_days``, and
-    ``willingness = 1 + relax_depth x tanh(backlog / relax_months)``. ``z`` is clamped to
-    +-3 sigma, so ``scaling_factor`` has a hard ceiling of ``1 + 3 x scaling_factor`` on how
-    far a single order may stretch the budget -- the ladder here spans "flat" (0) to a 7x
-    ceiling (2).
+def dippy_axes() -> list[tuple[str, dict[str, Any]]]:
+    """Dippy DCA's two knobs, one axis at a time from deployed.
 
     For DCA the headline metric is not return but ``deployed``: the plan states a monthly
-    contribution, and a trigger picky enough to skip it is not timing the market, it is
-    declining to invest. Read ``deployed`` and ``pnl`` together -- a variant that deploys less
-    and earns less has simply been out of the market.
-
-    The old percent-drawdown model needed ``scaling_factor`` ~10-30 to act on a broad ETF;
-    the sigma-normalized one works near 0.5, so ladders tuned for the old model read as
-    no-ops here.
+    contribution, and a variant that deploys less and earns less has simply been out of the
+    market. ``reserve_months`` is mostly a choice of how far ahead of plan to get on a dip --
+    compare variants at a similar reserve, or the bigger one wins on exposure alone.
     """
-    base = deployed_tuning("bursty_dca")
+    base = deployed_tuning("dippy_dca")
     variants = [("baseline", dict(base))]
-
-    # A plain-DCA reference row: no valuation scaling, no backlog resistance. Every other row
-    # is only worth its complexity if it beats this one.
-    variants.append(("plain_dca_ref", {**base, "scaling_factor": 0.0, "relax_depth": 0.0}))
-    for factor in (0.0, 0.25, 1.0, 2.0):
-        variants.append(_axis(base, f"scaling_factor={factor}", scaling_factor=factor))
-    for days in (50, 100, 200, 300):
-        variants.append(_axis(base, f"regime_ma_days={days}", regime_ma_days=days))
-    for multiple in (1.0, 2.0, 6.0):
-        variants.append(_axis(base, f"max_monthly_multiple={multiple:.0f}",
-                              max_monthly_multiple=multiple))
-    for months in (0.5, 1.0, 4.0, 8.0):
-        variants.append(_axis(base, f"relax_months={months}", relax_months=months))
-    for depth in (0.0, 0.35, 1.2):
-        variants.append(_axis(base, f"relax_depth={depth}", relax_depth=depth))
+    # A plain-DCA reference row. Every other row is only worth its complexity if it beats it.
+    variants.append(("plain_dca_ref", {**base, "reserve_months": 0.0}))
+    for aggressiveness in (0.0, 1.0, 2.0, 8.0):
+        variants.append(_axis(base, f"dip_aggressiveness={aggressiveness}", dip_aggressiveness=aggressiveness))
+    for months in (1.0, 2.0, 6.0):
+        variants.append(_axis(base, f"reserve_months={months}", reserve_months=months))
     # A variant that equals the deployed baseline is not an axis, it is a restatement -- and a
     # configuration change can promote one silently. Drop it rather than let it read as a win.
     return [variant for variant in variants if variant[0] == "baseline" or variant[1] != base]
 
 
 def dca_axes() -> list[tuple[str, dict[str, Any]]]:
-    """Plain DCA as baseline: scaling_factor=0, cap_boost=0."""
-    base = deployed_tuning("bursty_dca")
-    base["scaling_factor"] = 0
-    base["cap_boost"] = 0
+    """Plain DCA as baseline: no reserve, so no dip buying."""
+    base = deployed_tuning("dippy_dca")
+    base["reserve_months"] = 0
     return [("baseline", dict(base))]
 
 
@@ -680,7 +659,7 @@ def dual_sticky() -> list[tuple[str, dict[str, Any]]]:
 GRIDS: dict[str, dict[str, Callable[[], list[tuple[str, dict[str, Any]]]]]] = {
     "rally_rotation": {"axes": dual_axes, "wide": dual_wide, "wide_churn": dual_wide_churn,
                       "y2023": dual_2023, "confirm": dual_confirm, "sticky": dual_sticky},
-    "bursty_dca": {"axes": bursty_axes},
+    "dippy_dca": {"axes": dippy_axes},
     "dca": {"axes": dca_axes},
 }
 
@@ -781,7 +760,7 @@ def write_results(runs: list[Run], path: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--algorithm", default="rally_rotation",
-                        choices=["rally_rotation", "bursty_dca", "dca"])
+                        choices=["rally_rotation", "dippy_dca", "dca"])
     parser.add_argument("--starting-equity", type=float, default=None,
                         help="override the backtest stake; a DCA plan needs one that funds it")
     parser.add_argument("--cost-bps", type=float, default=0.0,

@@ -173,16 +173,24 @@ def raw_plan(config: Any, algorithm_id: str, key: str = PLAN_KEY) -> dict[str, A
 
     Read off the config object rather than carried on a tuning dataclass, which is a flat set of
     scalars coerced by declared type -- a nested structure does not survive that path. Both
-    algorithms that configure a nested plan (Bursty DCA's monthly budgets, Options Spread's board)
+    algorithms that configure a nested plan (Dippy DCA's monthly budgets, Options Spread's board)
     need it for the same reason, which is why it lives here rather than twice in their configs.
 
     Unsanitized because two callers want different things from it: sanitizing for the universe
     here would make "which configured symbols are *not* tradable?" unanswerable. No plan
     configured means buy nothing, never a built-in fallback basket.
+
+    A section still saved under a retired id is read as this one's, the same way its tuning is:
+    otherwise a rename leaves the knobs applied and the plan silently empty.
     """
-    section = (getattr(config, "algorithm_configs", {}) or {}).get(algorithm_id) or {}
-    plan = section.get(key)
-    return plan if isinstance(plan, dict) else {}
+    from ..algorithms.ids import LEGACY_ALGORITHM_IDS
+
+    sections = getattr(config, "algorithm_configs", {}) or {}
+    for name in (algorithm_id, *LEGACY_ALGORITHM_IDS.get(algorithm_id, [])):
+        plan = (sections.get(name) or {}).get(key)
+        if isinstance(plan, dict):
+            return plan
+    return {}
 
 
 def as_symbol_map(value: Any, default: Mapping[str, str] | None = None) -> dict[str, str]:

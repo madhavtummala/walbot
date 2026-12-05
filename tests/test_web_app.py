@@ -264,7 +264,7 @@ def test_a_deferred_repaint_is_not_silently_dropped() -> None:
 def test_tune_tab_renders_the_right_editor_per_algorithm() -> None:
     app_js, _, _ = _assets()
 
-    # Bursty DCA's budgets are its plan and get the bubble board, but they are not all of its
+    # Dippy DCA's budgets are its plan and get the bubble board, but they are not all of its
     # config: its regime gate, scaling factor and cap knobs live in the config section like
     # every other algorithm's. It used to get the board *instead of* the parameter form, which
     # left those with no editor at all. It now gets both; everything else gets the form.
@@ -291,7 +291,7 @@ def test_the_board_edits_the_algorithms_own_plan() -> None:
     """DCA is a normal algorithm with a custom editor, nothing more.
 
     The plan used to be a per-account section of its own, which had two consequences: ``dca``
-    and ``bursty_dca`` shared one budget because the key had no room for the algorithm, and
+    and ``dippy_dca`` shared one budget because the key had no room for the algorithm, and
     the board could be editing one account's plan while the views rendered another's. It is
     ordinary tuning now, so the page you are on decides what you are editing.
     """
@@ -316,8 +316,8 @@ def test_one_algorithms_bubbles_are_never_written_into_anothers_plan() -> None:
     """``renderDca`` syncs the nodes into the plan before it rebuilds them from it.
 
     With one plan per account that was harmless, because the board only ever showed one. Now
-    that each algorithm has its own, navigating from Bursty DCA to DCA synced the bubbles
-    still on screen -- Bursty's budgets -- into DCA's freshly loaded plan, and the next save
+    that each algorithm has its own, navigating from Dippy DCA to DCA synced the bubbles
+    still on screen -- Dippy's budgets -- into DCA's freshly loaded plan, and the next save
     would have persisted them. The nodes record which plan built them so the sync can refuse.
     """
     app_js, _, _ = _assets()
@@ -596,11 +596,11 @@ def test_a_board_ceiling_is_a_value_the_board_actually_reaches() -> None:
 
     Both boards should put an ordinary entry in the middle of their scale, not the bottom.
     """
-    from src.algorithms.bursty_dca.algorithm import BurstyDCAAlgorithm
+    from src.algorithms.dippy_dca.algorithm import DippyDCAAlgorithm
     from src.algorithms.options_spread.algorithm import OptionsSpreadAlgorithm
 
     # A typical entry on each board, as a fraction of that board's ceiling.
-    dca = 400 / BurstyDCAAlgorithm.tune_max_amount
+    dca = 400 / DippyDCAAlgorithm.tune_max_amount
     flip = 1_000 / OptionsSpreadAlgorithm.tune_max_amount
     assert 0.1 <= dca <= 0.6 and 0.1 <= flip <= 0.6
     assert flip == pytest.approx(dca, rel=0.01), "the same relative size on both boards"
@@ -662,3 +662,11 @@ def test_the_gate_panel_reads_at_the_table_it_expands_from() -> None:
     # The verdict is a label on that row, so it sits one step under it rather than beside it.
     verdict = app_css[app_css.index(".gateVerdict {"):app_css.index(".gateItem.is-pass")]
     assert "font-size: 10px;" in verdict
+
+
+def test_backtest_window_can_be_picked_by_dates() -> None:
+    app_js, _, _ = _assets()
+
+    assert 'id="backtestStartInput"' in app_js and 'id="backtestEndInput"' in app_js
+    # Two dates in order make the same kind of address a preset does, so it caches and reloads alike.
+    assert "if (backtestDateRange(period)) configureBacktestPeriod(period);" in app_js

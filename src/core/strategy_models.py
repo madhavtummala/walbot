@@ -19,7 +19,7 @@ from src.data.bars import signal_price
 from src.data.signals.social import compute_social_trend_score
 
 STRATEGY_LABELS = {
-    "bursty_dca": "Bursty DCA",
+    "dippy_dca": "Dippy DCA",
     "rally_rotation": "Rally Rotation",
     "options_spread": "Options Spread",
 }

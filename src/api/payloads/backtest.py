@@ -57,8 +57,19 @@ def _backtest_starting_equity() -> float:
     return max(value, 1.0)
 
 
+def _date_range(period: str) -> tuple[pd.Timestamp, pd.Timestamp] | None:
+    """An explicit ``YYYY-MM-DD:YYYY-MM-DD`` window, both ends inclusive; None for ``Nm``/``ytd``."""
+    match = re.fullmatch(r"(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})", str(period or "").strip())
+    if not match:
+        return None
+    start, end = (pd.Timestamp(value, tz="UTC") for value in match.groups())
+    return (start, end) if start < end else None
+
+
 def _period_start(period: str) -> pd.Timestamp:
     now = pd.Timestamp.now(tz="UTC")
+    if dates := _date_range(period):
+        return dates[0]
     months = _period_months(period)
     if months:
         return now - pd.DateOffset(months=months)
@@ -69,6 +80,8 @@ def _period_start(period: str) -> pd.Timestamp:
 
 
 def _period_label(period: str) -> str:
+    if dates := _date_range(period):
+        return f"{dates[0].date()} → {dates[1].date()}"
     months = _period_months(period)
     if months:
         return f"{months}M"
@@ -79,6 +92,9 @@ def _period_label(period: str) -> str:
 
 
 def _period_row_count(period: str) -> int:
+    # Sessions back to the window's start, not its length: bar fetches count back from today.
+    if dates := _date_range(period):
+        return max(int((pd.Timestamp.now(tz="UTC") - dates[0]).days * 252 / 365) + 2, 2)
     months = _period_months(period)
     if months:
         return max(int(round(months * 22)), 2)
@@ -434,8 +450,16 @@ def _compute_backtest(strategy: str, period: str, account_id: str = "") -> dict[
         intraday_history = _fetch_intraday_backtest_history(strategy, period, config, daily_history)
 
     start = _period_start(period)
+    end = _date_range(period)[1] if _date_range(period) else None
+    # A fund that did not trade yet at the window's start (IBIT before 2024) is not a candidate
+    # in it. Left in, the shared date axis would silently shrink the window to its listing.
+    not_listed = sorted(symbol for symbol, frame in daily_history.items() if frame.index[0] > start)
+    daily_history = {s: f for s, f in daily_history.items() if s not in not_listed} or daily_history
     trade_dates = sorted(set.intersection(*(set(df.index) for df in daily_history.values())))
-    in_period = [date for date in trade_dates if date >= start]
+    in_period = [date for date in trade_dates
+                 if date >= start and (end is None or date.normalize() <= end)]
+    if end is not None and len(in_period) < 2:
+        raise RuntimeError(f"No daily bars inside {_period_label(period)}.")
     trade_dates = in_period if len(in_period) >= 2 else trade_dates[-_period_row_count(period):]
     if len(trade_dates) < 2:
         raise RuntimeError("No common trading dates were available for the backtest period.")
@@ -464,6 +488,7 @@ def _compute_backtest(strategy: str, period: str, account_id: str = "") -> dict[
     # otherwise read as a poor strategy rather than an unsupported window.
     payload["coverage"] = coverage.as_dict()
     payload["account_id"] = getattr(config, "account_id", "")
+    payload["not_listed"] = not_listed
     return payload
 
 
@@ -520,7 +545,10 @@ def backtest_payload(body: dict[str, Any] | None = None) -> dict[str, Any]:
     holding the request open for the minutes a long window takes.
     """
     body = body or {}
-    period = str(body.get("period") or _default_backtest_period()).lower()
+    period = str(body.get("period") or _default_backtest_period()).strip().lower()
+    if ":" in period and not _date_range(period):
+        return {"strategy": str(body.get("strategy") or ""), "period": period, "period_label": period,
+                "cached": False, "supported": True, "error": "Pick a start date before the end date."}
     strategy = canonical_algorithm_id(str(body.get("strategy") or DEFAULT_STRATEGY_ID))[:80]
     refresh = bool(body.get("refresh"))
     account_id = str(body.get("account_id") or body.get("accountId") or "")[:80]

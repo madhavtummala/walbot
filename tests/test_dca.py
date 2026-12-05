@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.algorithms.bursty_dca.config import sanitize_plan, unknown_plan_symbols
+from src.algorithms.dippy_dca.config import sanitize_plan, unknown_plan_symbols
 from src.common.config_utils import raw_plan
 
 
@@ -24,7 +24,7 @@ def test_sanitize_dca_plan_keeps_only_universe_symbols() -> None:
 
 
 def test_sanitize_dca_plan_clamps_item_amount_to_max() -> None:
-    from src.algorithms.bursty_dca.config import MAX_ITEM_AMOUNT
+    from src.algorithms.dippy_dca.config import MAX_ITEM_AMOUNT
 
     plan = sanitize_plan(
         {
@@ -61,7 +61,7 @@ def test_sanitize_dca_plan_drops_scheduling_and_enablement_keys() -> None:
             "enabled": True,
             "schedule_pattern": "0 9 * * 1-5",
             "next_run_date": "2026-01-01",
-            "algorithm": "bursty_dca",
+            "algorithm": "dippy_dca",
             "buy": {"items": [{"symbol": "SPY", "amount": 40}]},
             "sell": {"items": []},
         },
@@ -72,7 +72,7 @@ def test_sanitize_dca_plan_drops_scheduling_and_enablement_keys() -> None:
 
 
 def test_a_plan_is_ordinary_algorithm_config_keyed_by_algorithm() -> None:
-    """Bursty DCA is a normal algorithm with a custom editor, so its plan is normal tuning.
+    """Dippy DCA is a normal algorithm with a custom editor, so its plan is normal tuning.
 
     It used to live in a ``dca_bot`` section keyed by account, which had no room for the
     algorithm at all. Reading it from ``algorithms.<id>.plan`` means each algorithm that wants
@@ -82,15 +82,15 @@ def test_a_plan_is_ordinary_algorithm_config_keyed_by_algorithm() -> None:
     class _Config:
         algorithm_configs = {
             "other_planner": {"plan": {"buy": {"items": [{"symbol": "SPY", "amount": 60.0}]}, "sell": {"items": []}}},
-            "bursty_dca": {"plan": {"buy": {"items": [{"symbol": "QQQ", "amount": 25.0}]}, "sell": {"items": []}}},
+            "dippy_dca": {"plan": {"buy": {"items": [{"symbol": "QQQ", "amount": 25.0}]}, "sell": {"items": []}}},
         }
 
     config = _Config()
     other = sanitize_plan(raw_plan(config, "other_planner"), UNIVERSE)
-    bursty = sanitize_plan(raw_plan(config, "bursty_dca"), UNIVERSE)
+    dippy = sanitize_plan(raw_plan(config, "dippy_dca"), UNIVERSE)
 
     assert [(i["symbol"], i["amount"]) for i in other["buy"]["items"]] == [("SPY", 60.0)]
-    assert [(i["symbol"], i["amount"]) for i in bursty["buy"]["items"]] == [("QQQ", 25.0)]
+    assert [(i["symbol"], i["amount"]) for i in dippy["buy"]["items"]] == [("QQQ", 25.0)]
 
 
 def test_an_unconfigured_plan_buys_nothing_rather_than_a_built_in_basket() -> None:
@@ -98,11 +98,25 @@ def test_an_unconfigured_plan_buys_nothing_rather_than_a_built_in_basket() -> No
     algorithm quietly trading a basket the dashboard showed as empty."""
 
     class _Config:
-        algorithm_configs = {"bursty_dca": {"scaling_factor": 2}}
+        algorithm_configs = {"dippy_dca": {"dip_aggressiveness": 2}}
 
-    assert raw_plan(_Config(), "bursty_dca") == {}
+    assert raw_plan(_Config(), "dippy_dca") == {}
     assert raw_plan(_Config(), "never_configured") == {}
-    assert sanitize_plan(raw_plan(_Config(), "bursty_dca"), UNIVERSE)["buy"]["items"] == []
+    assert sanitize_plan(raw_plan(_Config(), "dippy_dca"), UNIVERSE)["buy"]["items"] == []
+
+
+def test_a_plan_saved_under_a_retired_id_is_still_read() -> None:
+    """Tuning already falls back to a retired section name; the plan has to as well, or a
+    renamed algorithm keeps running with its knobs and an empty board -- buying nothing."""
+
+    class _Config:
+        algorithm_configs = {
+            "bursty_dca": {"plan": {"buy": {"items": [{"symbol": "QQQ", "amount": 25.0}]}}},
+            "options_flip": {"plan": {"call": {"items": [{"symbol": "SPY", "amount": 500.0}]}}},
+        }
+
+    assert raw_plan(_Config(), "dippy_dca")["buy"]["items"][0]["symbol"] == "QQQ"
+    assert raw_plan(_Config(), "options_spread")["call"]["items"][0]["amount"] == 500.0
 
 
 def test_unknown_plan_symbols_surfaces_what_sanitising_drops() -> None:
@@ -115,8 +129,8 @@ def test_unknown_plan_symbols_surfaces_what_sanitising_drops() -> None:
 
 
 def test_dca_algorithm_reads_its_own_section(monkeypatch) -> None:
-    """The plan comes from ``algorithms.bursty_dca``, never from a neighbouring section."""
-    from src.algorithms.bursty_dca.algorithm import BurstyDCAAlgorithm
+    """The plan comes from ``algorithms.dippy_dca``, never from a neighbouring section."""
+    from src.algorithms.dippy_dca.algorithm import DippyDCAAlgorithm
 
     monkeypatch.setattr("src.data.universe.tradable_symbols", lambda _config: {"SPY", "QQQ"})
 
@@ -126,8 +140,8 @@ def test_dca_algorithm_reads_its_own_section(monkeypatch) -> None:
         tradables_csv = ""
         algorithm_configs = {
             "other_planner": {"plan": {"buy": {"items": [{"symbol": "SPY", "amount": 60.0}]}, "sell": {"items": []}}},
-            "bursty_dca": {"plan": {"buy": {"items": [{"symbol": "QQQ", "amount": 25.0}]}, "sell": {"items": []}}},
+            "dippy_dca": {"plan": {"buy": {"items": [{"symbol": "QQQ", "amount": 25.0}]}, "sell": {"items": []}}},
         }
 
     config = _Config()
-    assert [i["symbol"] for i in BurstyDCAAlgorithm(config).budget_plan(config)["buy"]["items"]] == ["QQQ"]
+    assert [i["symbol"] for i in DippyDCAAlgorithm(config).budget_plan(config)["buy"]["items"]] == ["QQQ"]

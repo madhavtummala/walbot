@@ -87,7 +87,7 @@ print(f"worker done: {{len(runs)}} runs -> {{out_path}}")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--algorithm", default="rally_rotation",
-                        choices=["rally_rotation", "bursty_dca", "both"])
+                        choices=["rally_rotation", "dippy_dca", "both"])
     parser.add_argument("--starting-equity", type=float, default=None)
     parser.add_argument("--cost-bps", type=float, default=0.0)
     parser.add_argument("--open-in", default="")

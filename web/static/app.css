@@ -515,7 +515,7 @@ select.ctl {
    "as narrow as you can be"), which is what makes the gap between any two columns the same
    20px of cell padding on every algorithm's page. Leaving the metric columns unpinned shared
    the table's slack out among them instead, and because each algorithm publishes a different
-   set of metrics the slack landed differently every time: Bursty DCA's Price column came out
+   set of metrics the slack landed differently every time: Dippy DCA's Price column came out
    114px against Rally Rotation's Vol at 68px, and Why swung from 301px to 916px between the
    two. All of it now goes to Why, the one column with prose to put in it. */
 /* Scoped to ``.signalRow`` rather than to the table. Unscoped, ``td:last-child`` also matched
@@ -1707,7 +1707,7 @@ h2 {
   grid-template-areas: "how glance" "orders orders";
   grid-template-columns: minmax(0, 1fr) minmax(240px, auto);
   /* Stretched, not "start": "How it works" prose runs a different length per algorithm (four
-     lines on Bursty DCA, eight on Rally Rotation) while "At a glance" is always the same four
+     lines on Dippy DCA, eight on Rally Rotation) while "At a glance" is always the same four
      rows, so with "start" the shorter card floated at its own height and the row's bottom
      edge never lined up. Stretching both to the row's height leaves blank padding under the
      shorter card's content instead -- a plain box, not a jagged edge. */

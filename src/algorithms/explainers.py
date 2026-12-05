@@ -22,53 +22,39 @@ from __future__ import annotations
 from typing import Any
 
 EXPLAINERS: dict[str, dict[str, Any]] = {
-    "bursty_dca": {
+    "dippy_dca": {
         "headline": (
-            "Dollar-cost averages on an accrued budget, buying more when a name is cheap against its average and less when it is rich."
+            "Dollar-cost averages a monthly budget per fund, and buys extra on dips out of a reserve that refills once prices recover."
         ),
         "summary": (
-            "Accrues a monthly budget per symbol, then sizes each order by two things at once: "
-            "how far the price sits from its moving average, and how far ahead of or behind its "
-            "plan that symbol already is. Cheap names buy more, rich names buy less or sell, "
-            "and a symbol that has already overspent resists spending again until it catches "
-            "up. Runs on the schedule its deployment states — by default once a weekday at 11 AM."
+            "Accrues each fund's monthly budget and buys it, every run. When a fund falls below "
+            "its 3-month high it buys more, paid for from a reserve of a few months' budget -- "
+            "gently on a small dip, hard on a real one. Once the price is back near its high, the "
+            "budget tops the reserve back up. Dips are measured in each fund's own normal swing, so "
+            "the same setting suits a broad index fund and a volatile sector one. A sell bucket is "
+            "the mirror: sales are held back and released on spikes. Runs on the schedule its "
+            "deployment states -- by default once a weekday at 11 AM."
         ),
         "formula": [
-            "z = (moving_average − price) / stdev, clamped to ±3σ",
-            "conviction  = max(0, 1 + scaling_factor × (z if buying else −z))",
-            "willingness = 1 + relax_depth × tanh(backlog_months / relax_months)",
-            "allowance   = monthly_budget × (backlog_months + relax_months × conviction)",
-            "size = min(monthly_budget × conviction × willingness, allowance, cap room)",
-            "cap = max_monthly_multiple × monthly_budget",
-            "if size < one share, but the accrued balance covers one, send exactly one",
+            "swing = daily volatility over the last year × √63   (that fund's normal 3-month move)",
+            "dip   = (3-month high − price) / high / swing, capped at 3",
+            "extra = budget × dip_aggressiveness × dip² × (reserve / full reserve), paid from the reserve",
+            "near the high (dip < 0.25): budget × (1 − reserve / full) refills the reserve instead",
+            "sell bucket: sales deferred up to the reserve, released at k × spike² over the 3-month low",
+            "if the amount due is under one share, it waits until it covers one",
         ],
         "parameters": {
             "plan": {
                 "what": "The monthly dollar budget for each symbol, set on the bubble board.",
-                "effect": "Higher accrues faster, so a dislocation buys more of that symbol; zero stops it trading. This is the base every multiple is applied to.",
+                "effect": "Higher invests more each month, and sizes that fund's reserve with it; zero stops it trading.",
             },
-            "regime_ma_days": {
-                "what": "Window for the moving average and for the standard deviation that normalizes distance from it.",
-                "effect": "Longer (300) reads a multi-month decline as cheap. Shorter (50) calls a symbol fairly priced sooner after it falls.",
+            "dip_aggressiveness": {
+                "what": "How hard to buy as a dip deepens. Squared, so small wobbles barely count and a crash counts a lot.",
+                "effect": "At 4, a one-swing dip buys 5x the budget and a two-swing dip 17x, while the reserve lasts. 0 ignores dips.",
             },
-            "scaling_factor": {
-                "what": "Extra multiples of the monthly budget per standard deviation of favourable dislocation.",
-                "effect": "Higher buys harder into a dislocation: at 0.5, one sigma below the average deploys 1.5x budget. Above 1/3 it stops buying rich names.",
-            },
-            "relax_months": {
-                "what": (
-                    "Width of the backlog resistance curve, and the overdraft a neutral price "
-                    "may borrow — both in months of budget."
-                ),
-                "effect": "Longer (6) lets a symbol run months ahead of plan; shorter (0.5) pulls it back toward straight DCA. This governs the long-run spend rate.",
-            },
-            "relax_depth": {
-                "what": "How far the backlog factor swings either side of 1.0 as the backlog saturates.",
-                "effect": "At 0.7 an overspent symbol deploys 0.3x and a behind one 1.7x. 0 disables backlog resistance; near 1 an overspent symbol stops trading.",
-            },
-            "max_monthly_multiple": {
-                "what": "Ceiling on total deployment per symbol per month, in multiples of the monthly budget.",
-                "effect": "At 3.0 a month of dislocations can spend three months of budget; 1.0 never exceeds the plan rate. A backstop -- relax_months sets the pacing.",
+            "reserve_months": {
+                "what": "How many months of each fund's budget are set aside for dips. Fund it once, up front; it refills from the budget after a dip.",
+                "effect": "Smaller leans toward bull markets (less money waiting), larger toward bear markets (more left to buy lower). 0 is plain DCA.",
             },
         },
     },

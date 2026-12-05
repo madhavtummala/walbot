@@ -183,15 +183,15 @@ def test_a_deployment_does_not_fire_off_its_cron(monkeypatch) -> None:
 def test_the_deployments_cron_overrides_the_algorithm_default(monkeypatch) -> None:
     """The whole point of moving the schedule onto the deployment: it can choose its own.
 
-    Bursty DCA's class default is 11:00, and this deployment says 14:00 -- so 14:00 is when it
+    Dippy DCA's class default is 11:00, and this deployment says 14:00 -- so 14:00 is when it
     runs, and 11:00 is not.
     """
-    monkeypatch.setattr(bot_runtime, "load_controls", lambda: _deployment_controls("0 14 * * 1-5", "bursty_dca"))
+    monkeypatch.setattr(bot_runtime, "load_controls", lambda: _deployment_controls("0 14 * * 1-5", "dippy_dca"))
 
     _at(monkeypatch, WEDNESDAY, 11, 0)
-    assert bot_runtime._deployment_run_key("bursty_dca")() is None
+    assert bot_runtime._deployment_run_key("dippy_dca")() is None
     _at(monkeypatch, WEDNESDAY, 14, 0)
-    assert bot_runtime._deployment_run_key("bursty_dca")() is not None
+    assert bot_runtime._deployment_run_key("dippy_dca")() is not None
 
 
 def test_an_empty_cron_is_never_scheduled(monkeypatch) -> None:
@@ -226,14 +226,14 @@ def test_each_algorithm_states_a_runnable_default() -> None:
     """A default nobody can parse would be worse than none: it reaches deployments silently."""
     from src.algorithms.registry import get_algorithm_class
 
-    for algorithm_id in ("bursty_dca", "rally_rotation", "options_spread"):
+    for algorithm_id in ("dippy_dca", "rally_rotation", "options_spread"):
         assert parse_cron(get_algorithm_class(algorithm_id).cron).expression, algorithm_id
 
 
 def test_dca_defaults_to_one_weekday_run() -> None:
-    from src.algorithms.bursty_dca.algorithm import BurstyDCAAlgorithm
+    from src.algorithms.dippy_dca.algorithm import DippyDCAAlgorithm
 
-    spec = parse_cron(BurstyDCAAlgorithm.cron)
+    spec = parse_cron(DippyDCAAlgorithm.cron)
 
     assert spec.hours == frozenset({11})
     assert spec.days_of_week == frozenset({1, 2, 3, 4, 5})
@@ -361,8 +361,8 @@ def test_a_deployment_without_an_account_does_not_fall_back_to_a_default() -> No
     """
     from src.core.bot_runtime import _deployment_account_id
 
-    resolve = _deployment_account_id("bursty_dca")
+    resolve = _deployment_account_id("dippy_dca")
 
-    assert resolve({"deployments": [{"algorithm": "bursty_dca", "account_id": "schwab1"}]}) == "schwab1"
-    assert resolve({"deployments": [{"algorithm": "bursty_dca"}]}) == ""
+    assert resolve({"deployments": [{"algorithm": "dippy_dca", "account_id": "schwab1"}]}) == "schwab1"
+    assert resolve({"deployments": [{"algorithm": "dippy_dca"}]}) == ""
     assert resolve({"deployments": []}) == ""

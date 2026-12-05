@@ -6,11 +6,12 @@ creating an import cycle.
 
 from __future__ import annotations
 
-DEFAULT_STRATEGY_ID = "bursty_dca"
+DEFAULT_STRATEGY_ID = "dippy_dca"
 
 #: Retired ids that still appear in saved controls, tuning sections, and cached backtests.
 ALGORITHM_ALIASES = {
-    "none": "bursty_dca",
+    "none": "dippy_dca",
+    "bursty_dca": "dippy_dca",
     "intraday_pick": "options_spread",
     "options_flip": "options_spread",
 }

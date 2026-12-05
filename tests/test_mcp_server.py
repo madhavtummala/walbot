@@ -446,7 +446,7 @@ def test_list_algorithms_reports_what_the_agent_may_drive(monkeypatch) -> None:
         monkeypatch,
         [
             _deployment(algorithm="rally_rotation"),
-            _deployment(algorithm="bursty_dca", cron="30 9 * * 1-5"),
+            _deployment(algorithm="dippy_dca", cron="30 9 * * 1-5"),
             _deployment(algorithm="options_spread", enabled=False),
         ],
     )
@@ -455,8 +455,8 @@ def test_list_algorithms_reports_what_the_agent_may_drive(monkeypatch) -> None:
 
     assert rows["rally_rotation"]["can_place_orders"] is True
     assert rows["rally_rotation"]["driven_by"] == "mcp"
-    assert rows["bursty_dca"]["can_place_orders"] is False
-    assert rows["bursty_dca"]["driven_by"] == "schedule"
+    assert rows["dippy_dca"]["can_place_orders"] is False
+    assert rows["dippy_dca"]["driven_by"] == "schedule"
     assert rows["options_spread"]["can_place_orders"] is False
 
 
@@ -470,11 +470,11 @@ def test_list_algorithms_reports_undeployed_ones_too(monkeypatch) -> None:
 
     rows = {row["algorithm"]: row for row in fake_server.list_algorithms()["algorithms"]}
 
-    assert {"bursty_dca", "rally_rotation", "options_spread"} <= set(rows)
-    assert rows["bursty_dca"]["deployed"] is False
-    assert rows["bursty_dca"]["account_id"] == ""
-    assert rows["bursty_dca"]["can_place_orders"] is False
-    assert "not deployed" in rows["bursty_dca"]["reason"]
+    assert {"dippy_dca", "rally_rotation", "options_spread"} <= set(rows)
+    assert rows["dippy_dca"]["deployed"] is False
+    assert rows["dippy_dca"]["account_id"] == ""
+    assert rows["dippy_dca"]["can_place_orders"] is False
+    assert "not deployed" in rows["dippy_dca"]["reason"]
 
 
 def test_one_deployment_is_driven_by_exactly_one_origin() -> None:
