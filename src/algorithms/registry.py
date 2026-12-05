@@ -12,7 +12,7 @@ from ..common.registry import Registry
 from .base import BaseAlgorithm
 # Identity lives in ``ids``, which imports nothing, so the config loader can canonicalise a
 # strategy id without importing this module and closing a cycle back through it.
-from .ids import ALGORITHM_ALIASES, LEGACY_ALGORITHM_IDS, canonical_algorithm_id  # noqa: F401
+from .ids import canonical_algorithm_id  # noqa: F401
 
 ALGORITHMS: Registry[BaseAlgorithm] = Registry(
     "algorithm",
@@ -23,9 +23,6 @@ ALGORITHMS: Registry[BaseAlgorithm] = Registry(
         "options_spread": "src.algorithms.options_spread.algorithm:OptionsSpreadAlgorithm",
     },
 )
-
-for _retired, _current in ALGORITHM_ALIASES.items():
-    ALGORITHMS.alias(_retired, _current)
 
 
 def register_algorithm(algorithm_id: str, cls: Type[BaseAlgorithm]) -> None:

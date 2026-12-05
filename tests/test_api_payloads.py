@@ -11,7 +11,6 @@ from src.core.config import Config
 from src.api.payloads import algorithms as algorithms_module
 from src.api.payloads import backtest as backtest_module
 from src.execution import replay as replay_module
-from src.algorithms.registry import canonical_algorithm_id
 from src.data.state_store import ephemeral_state
 from src.api.api_payloads import (
     backtest_payload,
@@ -117,7 +116,7 @@ tradable_universe:
 """,
         encoding="utf-8",
     )
-    monkeypatch.setenv("TRADING_UNIVERSE_FILE", str(universe_yaml))
+    monkeypatch.setenv("TRADING_CONFIG_FILE", str(universe_yaml))
     monkeypatch.delenv("TRADABLES_CSV", raising=False)
 
     payload = api_payloads.apply_universe_payload(
@@ -149,7 +148,7 @@ tradable_universe:
 """,
         encoding="utf-8",
     )
-    monkeypatch.setenv("TRADING_UNIVERSE_FILE", str(universe_yaml))
+    monkeypatch.setenv("TRADING_CONFIG_FILE", str(universe_yaml))
     monkeypatch.delenv("TRADABLES_CSV", raising=False)
 
     payload = api_payloads.apply_universe_payload({"symbols": ["AAA", "BBB", "CCC"]})
@@ -173,7 +172,7 @@ tradable_universe:
 """,
         encoding="utf-8",
     )
-    monkeypatch.setenv("TRADING_UNIVERSE_FILE", str(universe_yaml))
+    monkeypatch.setenv("TRADING_CONFIG_FILE", str(universe_yaml))
     monkeypatch.delenv("TRADABLES_CSV", raising=False)
     _patch_payloads(monkeypatch, "create_data_client", lambda config: object())
 
@@ -217,8 +216,6 @@ def test_save_controls_payload_does_not_wake_runtimes(tmp_path, monkeypatch) -> 
     config_path = tmp_path / "walbot.yaml"
     config_path.write_text("algorithms: {}\n", encoding="utf-8")
     monkeypatch.setenv("TRADING_CONFIG_FILE", str(config_path))
-    monkeypatch.setenv("TRADING_ALGORITHM_BOT_FILE", str(config_path))
-    monkeypatch.setenv("TRADING_ALGORITHMS_FILE", str(config_path))
 
     payload = api_payloads.save_controls_payload(
         {
@@ -394,12 +391,6 @@ class _EmptyBook:
 
     def get_positions(self) -> dict:
         return {}
-
-
-def test_none_strategy_resolves_to_dca(monkeypatch) -> None:
-    """The retired "None" card always meant "just run DCA", so its saved id maps there."""
-    assert canonical_algorithm_id("none") == "dippy_dca"
-    assert canonical_algorithm_id("bursty_dca") == "dippy_dca"
 
 
 def test_dca_view_states_its_planned_total(monkeypatch, run_lazy_inline) -> None:

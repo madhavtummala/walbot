@@ -2992,7 +2992,7 @@ function renderBudgetBoard(host, strategy) {
   // The algorithm says what a bubble's number means -- a month of budget for DCA, a position's
   // risk for Options Spread -- so the board does not have to assume one reading.
   const unitHint = entry.tune_budget_hint || "Dollars per month, per symbol";
-  if (hint) hint.textContent = `${unitHint} · algorithms.${entry.config_key || strategy.key}.plan`;
+  if (hint) hint.textContent = `${unitHint} · algorithms.${strategy.key}.plan`;
   setHtml(host, `<svg class="bubbleBoard" id="bubbleBoard" role="img"
     aria-label="Interactive buy and sell budget bubbles"></svg>
     <p class="cardHint">${escapeHtml(plan?.effect || "")} Scroll a bubble to change its budget, or select one and type the amount. Drag between buckets, drag one off the buckets to remove it, double-click to add.
@@ -3008,7 +3008,7 @@ function renderConfigForm(host, strategy) {
     ensureAlgorithmConfig(strategy.key);
     return;
   }
-  if (hint) hint.textContent = `config/algorithms.yaml · ${entry.config_key || strategy.key}`;
+  if (hint) hint.textContent = `config/walbot.yaml · algorithms.${strategy.key}`;
   // The plan has its own editor on this page, so it is not also offered as a raw JSON box.
   // saveCurrentConfig merges over the loaded config rather than replacing it, so leaving it
   // out of the form does not drop it on save.

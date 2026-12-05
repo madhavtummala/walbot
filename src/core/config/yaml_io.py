@@ -15,7 +15,7 @@ try:
 except ImportError:  # pragma: no cover - exercised when PyYAML is not installed.
     yaml = None
 
-from .paths import LEGACY_CONFIG_FILES, config_file_path, accounts_file_path, algorithm_bot_file_path, algorithms_file_path, connectors_file_path, universe_file_path
+from .paths import config_file_path
 
 
 
@@ -31,23 +31,23 @@ def _load_yaml_file(config_path: Path) -> dict[str, Any]:
 
 
 def load_accounts_config(path: str | None = None) -> dict[str, Any]:
-    return _load_yaml_file(accounts_file_path(path))
+    return _load_yaml_file(config_file_path(path))
 
 
 def load_connectors_config(path: str | None = None) -> dict[str, Any]:
-    return _load_yaml_file(connectors_file_path(path))
+    return _load_yaml_file(config_file_path(path))
 
 
 def load_algorithms_config(path: str | None = None) -> dict[str, Any]:
-    return _load_yaml_file(algorithms_file_path(path))
+    return _load_yaml_file(config_file_path(path))
 
 
 def load_algorithm_bot_config(path: str | None = None) -> dict[str, Any]:
-    return _load_yaml_file(algorithm_bot_file_path(path))
+    return _load_yaml_file(config_file_path(path))
 
 
 def load_universe_config(path: str | None = None) -> dict[str, Any]:
-    return _load_yaml_file(universe_file_path(path))
+    return _load_yaml_file(config_file_path(path))
 
 
 #: Serialises access to the config documents, since every saver rewrites a whole file.
@@ -89,19 +89,19 @@ def _save_yaml_config(config: dict[str, Any], config_path: Path) -> Path:
 
 
 def save_algorithm_bot_config(config: dict[str, Any], path: str | None = None) -> Path:
-    return _save_yaml_config(config, algorithm_bot_file_path(path))
+    return _save_yaml_config(config, config_file_path(path))
 
 
 def save_accounts_config(config: dict[str, Any], path: str | None = None) -> Path:
-    return _save_yaml_config(config, accounts_file_path(path))
+    return _save_yaml_config(config, config_file_path(path))
 
 
 def save_algorithms_config(config: dict[str, Any], path: str | None = None) -> Path:
-    return _save_yaml_config(config, algorithms_file_path(path))
+    return _save_yaml_config(config, config_file_path(path))
 
 
 def save_universe_config(config: dict[str, Any], path: str | None = None) -> Path:
-    return _save_yaml_config(config, universe_file_path(path))
+    return _save_yaml_config(config, config_file_path(path))
 
 
 def save_universe_symbols(symbols: list[str], path: str | None = None) -> Path:
@@ -233,21 +233,3 @@ def _dump_simple_yaml(value: Any, indent: int = 0) -> str:
             else:
                 lines.append(f"{prefix}- {_format_scalar(item)}")
     return "\n".join(line for line in lines if line != "") + ("\n" if indent == 0 else "")
-
-def migrate_legacy_config(directory: Path | None = None) -> Path | None:
-    """Fold pre-unification config files into the single document, once.
-
-    Returns the written path, or None when there is nothing to do.
-    """
-    target = config_file_path()
-    if target.exists():
-        return None
-    base = directory or target.parent
-    merged: dict[str, Any] = {}
-    for legacy in LEGACY_CONFIG_FILES:
-        source = base / Path(legacy).name
-        if source.is_file():
-            merged.update(_load_yaml_file(source))
-    if not merged:
-        return None
-    return _save_yaml_config(merged, target)

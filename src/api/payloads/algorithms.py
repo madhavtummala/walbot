@@ -25,7 +25,7 @@ from ...core.config import (
     save_algorithms_config,
 )
 from ...algorithms.explainers import explainer_for
-from ...algorithms.registry import LEGACY_ALGORITHM_IDS, canonical_algorithm_id, get_algorithm_class
+from ...algorithms.registry import canonical_algorithm_id, get_algorithm_class
 from ...core.runner import run_algorithm
 from ...data.order_journal import clear_order_journal, load_order_journal
 from ...data.state_store import load_state, save_state
@@ -139,15 +139,12 @@ def _with_seeded_board(strategy: str, values: dict[str, Any]) -> dict[str, Any]:
 
 
 def algorithm_config_payload(strategy: str) -> dict[str, Any]:
-    """The saved tuning for one algorithm, read from the key it actually lives under."""
+    """The saved tuning for one algorithm, from the section keyed by its id."""
     strategy = canonical_algorithm_id(strategy)[:80]
     sections = load_algorithms_config().get("algorithms") or {}
     if not isinstance(sections, dict):
         sections = {}
-    key = strategy if strategy in sections else next(
-        (legacy for legacy in LEGACY_ALGORITHM_IDS.get(strategy, []) if legacy in sections), strategy
-    )
-    values = sections.get(key) if isinstance(sections.get(key), dict) else {}
+    values = sections.get(strategy) if isinstance(sections.get(strategy), dict) else {}
     # The deployment keys share this section with the tuning but are not tuning: they are
     # where the algorithm trades and what drives it, edited from the deploy control and saved
     # through ``save_controls``. Left in, the generic parameter form would offer ``account_id``
@@ -156,9 +153,6 @@ def algorithm_config_payload(strategy: str) -> dict[str, Any]:
     values = _with_seeded_board(strategy, values)
     return {
         "strategy": strategy,
-        # Surfaced so the dashboard can say which key on disk a value came from: several
-        # algorithms are still filed under a retired id.
-        "config_key": key,
         "config": values,
         # Declared by the algorithm class: None means the generic parameter form.
         "tune_editor": _tune_editor(strategy),
@@ -187,18 +181,13 @@ def save_algorithm_config_payload(strategy: str, values: Any) -> dict[str, Any]:
         if not isinstance(sections, dict):
             sections = {}
             raw["algorithms"] = sections
-        # Write back to the key it was read from, so retired ids keep their tuning rather than
-        # gaining a second, silently-ignored copy under the canonical name.
-        key = strategy if strategy in sections else next(
-            (legacy for legacy in LEGACY_ALGORITHM_IDS.get(strategy, []) if legacy in sections), strategy
-        )
         # Carried across rather than taken from ``values``: the deployment keys live in this
         # same section but belong to the deploy control, and this payload never carries them.
         # Assigning the section wholesale would undeploy the algorithm as a side effect of
         # saving its tuning.
-        existing = sections.get(key) if isinstance(sections.get(key), dict) else {}
+        existing = sections.get(strategy) if isinstance(sections.get(strategy), dict) else {}
         preserved = {name: existing[name] for name in DEPLOYMENT_KEYS if name in existing}
-        sections[key] = {**values, **preserved}
+        sections[strategy] = {**values, **preserved}
         save_algorithms_config(raw)
     return algorithm_config_payload(strategy)
 

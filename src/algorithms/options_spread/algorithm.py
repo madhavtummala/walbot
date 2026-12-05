@@ -64,10 +64,6 @@ from .signals import signal_view
 
 logger = logging.getLogger(__name__)
 
-#: What a symbol's bubble starts at when a board is seeded from a config that named no
-#: per-position ceiling. One position's worth, not a portfolio's.
-DEFAULT_SEED_BUDGET = 3_500.0
-
 #: Trading days a year, for annualising a daily volatility estimate.
 TRADING_DAYS_PER_YEAR = 252
 
@@ -120,36 +116,10 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
         global ``contracts_per_trade`` -- a symbol trades because it has a bubble, and it trades
         the size that bubble carries. Two controls that had to agree became one that cannot
         disagree with itself.
-
-        A board that has never been saved seeds from the retired ``symbols`` key when the config
-        still carries one, so an existing deployment keeps trading exactly what it traded before
-        rather than silently going quiet on upgrade. That is a migration, not a knob: once the
-        board is saved the key is never read again.
         """
         from ...data.universe import tradable_symbols
 
-        tradable = tradable_symbols(config)
-        board = sanitize_plan(raw_plan(config, self.algorithm_id), tradable)
-        if any(bucket.get("items") for bucket in board.values()):
-            return board
-
-        section = (getattr(config, "algorithm_configs", {}) or {}).get(self.algorithm_id) or {}
-        legacy = [str(symbol).upper() for symbol in (section.get("symbols") or [])]
-        # Each symbol inherits the retired per-position dollar ceiling, which is exactly what a
-        # position was allowed to cost before the board existed -- so an upgraded deployment
-        # keeps trading the same size rather than changing it silently.
-        budget = float(section.get("max_notional_per_trade") or 0.0) or DEFAULT_SEED_BUDGET
-        seeded = [
-            {"symbol": symbol, "amount": budget} for symbol in legacy if symbol in tradable
-        ]
-        if seeded:
-            logger.info(
-                "Options Spread seeded its board from the retired symbols key: %s. Save the Tune "
-                "board to make this explicit; the key is not read once the board exists.",
-                ", ".join(item["symbol"] for item in seeded),
-            )
-        board[CALL] = {"amount": sum(item["amount"] for item in seeded), "items": seeded}
-        return board
+        return sanitize_plan(raw_plan(config, self.algorithm_id), tradable_symbols(config))
 
     def config_fingerprint(self, config: Any) -> dict[str, Any]:
         """The board sizes every position, so editing an amount changes what this algorithm

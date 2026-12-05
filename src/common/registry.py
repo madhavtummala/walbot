@@ -37,9 +37,6 @@ class Registry(Generic[T]):
         self.label = label
         self.base = base
         self._entries: dict[str, str | Type[T]] = dict(entries or {})
-        #: Alternative spellings and retired names. Kept beside the entries rather than in the
-        #: caller because a rename that is not aliased silently resolves to nothing.
-        self._aliases: dict[str, str] = {}
 
     # -- registration ---------------------------------------------------------------------
 
@@ -50,18 +47,14 @@ class Registry(Generic[T]):
             raise ValueError(f"{self.label} name is required")
         self._entries[normalized] = entry
 
-    def alias(self, alias: str, target: str) -> None:
-        self._aliases[self.normalize(alias)] = self.normalize(target)
-
     # -- lookup ---------------------------------------------------------------------------
 
     def normalize(self, name: str) -> str:
         return str(name or "").strip().lower()
 
     def canonical(self, name: str) -> str:
-        """Resolve aliases to the registered name."""
-        normalized = self.normalize(name)
-        return self._aliases.get(normalized, normalized)
+        """The name in its registered spelling."""
+        return self.normalize(name)
 
     def __contains__(self, name: object) -> bool:
         return self.canonical(str(name)) in self._entries
