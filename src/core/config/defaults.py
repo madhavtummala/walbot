@@ -77,7 +77,7 @@ MARKET_DATA_CACHE_TTL_SECONDS = 1800
 MARKET_DATA_BAR_MINUTES = 5
 NEWS_SENTIMENT_CACHE_TTL_SECONDS = 1800
 ALGORITHM_IDS = {
-    "bursty_dca",
+    "dippy_dca",
     "rally_rotation",
     "options_spread",
 }

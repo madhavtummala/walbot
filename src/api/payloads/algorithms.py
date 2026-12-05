@@ -99,7 +99,7 @@ def _tune_editor(strategy: str) -> str | None:
     """Which editor the Tune screen should render for this algorithm's configuration.
 
     Asked of the algorithm class rather than listed here, so an algorithm whose configuration
-    is not a list of scalars -- Bursty DCA's per-symbol budgets -- says so itself. The
+    is not a list of scalars -- Dippy DCA's per-symbol budgets -- says so itself. The
     dashboard used to carry its own list of which algorithms those were, which meant adding one
     took an edit in the frontend that nothing in the backend could enforce.
     """

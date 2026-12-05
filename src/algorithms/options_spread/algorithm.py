@@ -82,7 +82,7 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
     tuning_class = OptionsSpreadConfig
 
     #: Per-symbol dollar budgets are a nested structure rather than a list of scalars, so the
-    #: Tune screen renders them through the same bubble board Bursty DCA uses. The buckets differ
+    #: Tune screen renders them through the same bubble board Dippy DCA uses. The buckets differ
     #: -- call and put rather than buy and sell -- and the editor keys off ``BUCKETS``.
     tune_editor = "budgets"
     tune_buckets = BUCKETS

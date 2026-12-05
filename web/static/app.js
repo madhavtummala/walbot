@@ -29,9 +29,9 @@ const DISABLED_COLORS = ["#668f8b", "#a36d3c"];
 
 const STRATEGIES = [
   {
-    key: "bursty_dca",
+    key: "dippy_dca",
     blurb: "Sized by distance from the moving average, paced by how far ahead of plan it already is.",
-    name: "Bursty DCA",
+    name: "Dippy DCA",
     status: "Live",
     horizon: "Continuous",
     risk: "Medium",
@@ -61,7 +61,7 @@ const STRATEGIES = [
 ];
 
 //: A saved strategy id that is unknown (or the retired "none") lands here.
-const DEFAULT_ALGORITHM_KEY = "bursty_dca";
+const DEFAULT_ALGORITHM_KEY = "dippy_dca";
 
 //: Strategies driven by the DCA plan, so a plan edit invalidates their cached views.
 
@@ -1544,7 +1544,7 @@ function renderSignalTable(rows) {
   // Alignment is decided per *column*, from every value in it, rather than per cell. Numbers
   // want to be right-aligned so their decimal points line up; prose does not, and a column
   // carrying "$88 call · 04 Sep · 12d" ragged-left against its neighbours is what "the padding
-  // looks off" actually is. Deciding per cell would be worse still: Bursty DCA's price column
+  // looks off" actually is. Deciding per cell would be worse still: Dippy DCA's price column
   // holds "$90.12" on one row and "$86.79 (stale)" on the next, and they must align together.
   const numericColumn = new Map(metricLabels.map((label) => [
     label,
@@ -1780,7 +1780,7 @@ function renderBacktestChart(payload, svg) {
 }
 
 //: Closest two marks may sit before they are merged. A trading day is worth a mark; a pixel is
-//: not worth two. Bursty DCA puts 31 marks on a 12-month curve and Rally Rotation 58, so this
+//: not worth two. Dippy DCA puts 31 marks on a 12-month curve and Rally Rotation 58, so this
 //: never engages for them -- it exists for the intraday grid, where a 3-month replay trades on
 //: 7,175 of its 9,047 bars and one mark per step would ink the entire plot area solid.
 const MIN_MARKER_SPACING = 7;
@@ -2934,7 +2934,7 @@ function explainerCard(strategy) {
     </section>`;
 }
 
-// The two halves of an algorithm's tuning are separate things and both belong here. Bursty
+// The two halves of an algorithm's tuning are separate things and both belong here. Dippy
 // DCA's budgets live in its plan (the bubble board); everything else an algorithm exposes
 // lives in its config section (the parameter form). It used to get only the board, which left
 // its regime gate, scaling factor and cap knobs -- all of them present in config and served by

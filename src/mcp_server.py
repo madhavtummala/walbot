@@ -235,7 +235,7 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8001):
         The proposal lives in one of two places depending on the algorithm's shape, and reading
         the wrong one for a given strategy will look like an empty plan:
 
-        - Allocation strategies (Bursty DCA, Rally Rotation) propose a *portfolio*: read
+        - Allocation strategies (Dippy DCA, Rally Rotation) propose a *portfolio*: read
           ``intents`` (what to hold) and ``mode`` (whether the list is the complete target or
           only the symbols to touch). ``signals`` explains the reasoning per symbol.
         - Options Spread proposes an *order book* instead: ``intents`` is always empty for it.
@@ -525,7 +525,7 @@ Every figure is current, ``realized_pl`` included. The answer is small -- each f
         An algorithm switched off between planning and submitting refuses, as does the kill
         switch.
 
-        **Allocation strategies (Bursty DCA, Rally Rotation).** Orders are fitted to the
+        **Allocation strategies (Dippy DCA, Rally Rotation).** Orders are fitted to the
         account's available funds before submission, so ``status`` distinguishes:
 
         - ``submitted`` -- every leg went out at the size asked for.

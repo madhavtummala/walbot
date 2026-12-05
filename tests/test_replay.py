@@ -206,7 +206,7 @@ def test_every_registered_algorithm_declares_what_the_replay_needs() -> None:
     # which symbols it trades is the board's statement now, exactly as it is for DCA.
     plan = {"plan": {"buy": {"items": [{"symbol": "SPY", "amount": 100.0}]}, "sell": {"items": []}}}
     contracts = {"plan": {"call": {"items": [{"symbol": "SPY", "amount": 1}]}, "put": {"items": []}}}
-    config = Config(algorithm_configs={"dca": plan, "bursty_dca": plan, "options_spread": contracts})
+    config = Config(algorithm_configs={"dca": plan, "dippy_dca": plan, "options_spread": contracts})
     for algorithm_id in sorted(ALGORITHM_IDS):
         algorithm = get_algorithm_class(algorithm_id)
         requirements = algorithm.from_config(config).requirements(config, {})

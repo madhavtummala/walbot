@@ -30,7 +30,7 @@ class PaperBrokerage(BaseBrokerage):
     """
 
     #: Whole shares only. Sizing reads this off the instance (``pipeline.place_orders``) and
-    #: Bursty DCA off the class, so flipping it moves every path -- live paper runs, backtests
+    #: Dippy DCA off the class, so flipping it moves every path -- live paper runs, backtests
     #: (which execute through this same class) -- to integer quantities. Enforced again in
     #: ``submit_order`` the way Schwab does, so anything bypassing the sizer is refused rather
     #: than quietly filled.

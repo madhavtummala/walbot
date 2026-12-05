@@ -300,7 +300,7 @@ class OptionsSpreadConfig:
 
 #: Where the budget board lives inside this algorithm's config section --
 #: ``algorithms.options_spread.plan``, read and written through ``/api/algorithm-config`` like
-#: every other knob. Same key Bursty DCA uses for the same reason: a nested structure needs its
+#: every other knob. Same key Dippy DCA uses for the same reason: a nested structure needs its
 #: own reader, and the Tune screen renders it through a purpose-built editor.
 
 #: Ceiling on one symbol's budget, in dollars per position -- and the amount a full-size

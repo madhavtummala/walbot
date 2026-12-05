@@ -65,12 +65,12 @@ tradable_universe:
 algorithms:
   # One algorithm, shown with the three keys every algorithm has: where it trades, whether it
   # is running, and when. Everything below those is its own tuning.
-  bursty_dca:
+  dippy_dca:
     account_id: paper1
     enabled: false
     cron: 0 11 * * 1-5
-    regime_ma_days: 150
-    scaling_factor: 0.5
+    dip_aggressiveness: 4
+    reserve_months: 3
     plan:
       buy:
         amount: 500

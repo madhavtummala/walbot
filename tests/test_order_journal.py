@@ -66,12 +66,12 @@ def test_an_unchanged_order_is_not_journalled() -> None:
 
 def test_activity_payload_is_scoped_to_one_algorithm() -> None:
     with ephemeral_state():
-        record_orders("bursty_dca", "paper", [{"symbol": "SPY", "action": "buy", "quantity": 1, "status": "submitted"}])
+        record_orders("dippy_dca", "paper", [{"symbol": "SPY", "action": "buy", "quantity": 1, "status": "submitted"}])
         record_orders("rally_rotation", "paper", [{"symbol": "QQQ", "action": "buy", "quantity": 1, "status": "submitted"}])
 
-        payload = algorithm_activity_payload(strategy="bursty_dca", limit=10)
+        payload = algorithm_activity_payload(strategy="dippy_dca", limit=10)
 
-        assert payload["strategy"] == "bursty_dca"
+        assert payload["strategy"] == "dippy_dca"
         assert [row["symbol"] for row in payload["rows"]] == ["SPY"]
 
 
@@ -107,7 +107,7 @@ def test_the_journal_records_the_price_the_order_names() -> None:
     assert stop["stop_price"] == 4.42
 
     # A market order still records what it was sized from, kept separate from a named price.
-    market = _entry("bursty_dca", "schwab2", {
+    market = _entry("dippy_dca", "schwab2", {
         "symbol": "SPYM", "action": "buy", "quantity": 2.0,
         "status": "submitted", "latest_price": 89.735,
     }, "now")

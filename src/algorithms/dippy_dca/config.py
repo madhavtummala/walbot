@@ -1,6 +1,6 @@
-"""Tuning for Bursty DCA: the sizing model, and the per-symbol budgets it deploys.
+"""Tuning for Dippy DCA: the two sizing knobs, and the per-symbol budgets it deploys.
 
-Two kinds of configuration, both this algorithm's own. :class:`BurstyConfig` is the ordinary
+Two kinds of configuration, both this algorithm's own. :class:`DippyConfig` is the ordinary
 tuning dataclass every algorithm has. The *plan* -- what to buy and how much of it per month --
 is the rest, and it needs its own reader because it is a nested structure rather than a list of
 scalars, which is also why the Tune screen renders it through a purpose-built editor.
@@ -24,40 +24,39 @@ MAX_ITEM_AMOUNT = 5_000.0
 BUCKETS = ("buy", "sell")
 
 
+#: Window the dip is measured against: the highest close (lowest, for a sell) of the last
+#: three months. Long enough that a correction registers, short enough that a fund still
+#: recovering from last year's fall is not permanently "in a dip".
+DIP_LOOKBACK_DAYS = 63
+
+#: Window for a fund's own volatility, which sets the size of its normal swing. A year, so one
+#: violent week moves it only a little.
+VOLATILITY_DAYS = 252
+
+
 @dataclass(frozen=True)
-class BurstyConfig:
-    """The sizing model: a valuation factor and a backlog factor, multiplied.
+class DippyConfig:
+    """Two knobs. Everything else is derived from each fund's own price history.
 
-        size = budget x conviction(z) x willingness(backlog)
+        dip  = drop from the 3-month high / that fund's normal 3-month swing
+        buy  = this run's budget x (1 + dip_aggressiveness x dip^2), the extra paid from a reserve
 
-    Two independent questions, deliberately kept as two factors. ``conviction`` asks *how good
-    is this price*, ``willingness`` asks *how much of the budget is this symbol entitled to
-    spend right now*. Multiplying them is what lets an exceptional dislocation still deploy
-    while borrowed ahead of plan, without either factor needing a special case for the other.
+    A sell bucket is the mirror: its sales are *deferred* into the reserve and released on a
+    spike above the 3-month low, so the position stays invested longer rather than being sold
+    ahead of plan.
     """
 
-    #: Extra multiples of the monthly budget per standard deviation of favourable dislocation
-    #: from the moving average: ``conviction = 1 + scaling_factor x z``. Measured in sigma
-    #: rather than percent, so one setting means the same thing across symbols of different vol.
-    scaling_factor: float = 0.5
-    #: Window for the moving average *and* for the standard deviation that normalizes distance
-    #: from it. One window, because a z-score whose mean and deviation come from different
-    #: periods is not measuring dislocation against anything coherent.
-    regime_ma_days: int = 150
-    #: Cap on cumulative deployment per symbol per month, in multiples of the monthly budget.
-    #: A backstop against a runaway signal, not the primary control -- ``relax_months`` is.
-    max_monthly_multiple: float = 3.0
-    #: Width of the backlog resistance curve, in months of budget -- a continuous width rather
-    #: than a threshold, so falling behind matters gradually rather than in one step.
-    relax_months: float = 2.0
-    #: How far ``willingness`` swings either side of 1.0 as the backlog saturates. At the
-    #: default, a symbol months ahead of plan deploys 0.3x and one months behind deploys 1.7x.
-    #: Zero disables backlog resistance entirely and spends at plan regardless.
-    relax_depth: float = 0.7
+    #: How hard to lean into a dip once it is real. Squared, so ordinary wobbles barely register
+    #: and a crash dominates: at 4, one normal swing below the high buys 5x the day's budget.
+    dip_aggressiveness: float = 4.0
+    #: Size of the reserve, in months of each symbol's own budget. It funds the dip buys and
+    #: refills from the budget once the price is back near its high. Smaller leans toward bull
+    #: markets (less money waiting); zero is plain DCA.
+    reserve_months: float = 3.0
 
     @property
     def required_daily_bars(self) -> int:
-        return self.regime_ma_days + 30
+        return VOLATILITY_DAYS + 30
 
 
 # --------------------------------------------------------------------------------------

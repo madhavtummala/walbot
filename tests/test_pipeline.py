@@ -121,7 +121,7 @@ def test_no_algorithm_sizes_against_a_cash_buffer() -> None:
     from src.algorithms.registry import get_algorithm_class
 
     config = Config(cash_buffer=0.02)
-    for strategy in ("rally_rotation", "bursty_dca"):
+    for strategy in ("rally_rotation", "dippy_dca"):
         sizing = get_algorithm_class(strategy).from_config(config).sizing(config)
         assert "cash_buffer" not in sizing, strategy
 

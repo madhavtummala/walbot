@@ -5,7 +5,7 @@ import pytest
 from src.algorithms.explainers import EXPLAINERS, explainer_for
 from src.api.api_payloads import algorithm_config_payload
 
-ALGORITHMS = ("bursty_dca", "rally_rotation")
+ALGORITHMS = ("dippy_dca", "rally_rotation")
 
 
 @pytest.mark.parametrize("algorithm_id", ALGORITHMS)
@@ -24,12 +24,12 @@ def _config_fields(algorithm_id: str) -> set[str]:
     from dataclasses import fields
 
     from src.common.config_utils import PLAN_KEY
-    from src.algorithms.bursty_dca.config import BurstyConfig
+    from src.algorithms.dippy_dca.config import DippyConfig
     from src.algorithms.rally_rotation.config import RallyRotationConfig
     from src.algorithms.registry import get_algorithm_class
 
     dataclasses = {
-        "bursty_dca": BurstyConfig,
+        "dippy_dca": DippyConfig,
         "rally_rotation": RallyRotationConfig,
     }
     cls = dataclasses.get(algorithm_id)
@@ -69,9 +69,9 @@ def test_each_parameter_says_what_it_is_and_which_way_to_move_it() -> None:
 
 
 def test_explanation_is_served_with_the_config() -> None:
-    payload = algorithm_config_payload("bursty_dca")
+    payload = algorithm_config_payload("dippy_dca")
     assert payload["explainer"]["formula"]
-    assert "regime_ma_days" in payload["explainer"]["parameters"]
+    assert "reserve_months" in payload["explainer"]["parameters"]
 
 
 #: Names that look like knobs but are not. Two kinds: account-level settings the algorithms
@@ -88,7 +88,7 @@ _PROSE_ALLOWANCES = {
     # accrual's own intermediate terms: elapsed time, and the smallest trade that can reach
     # the market. Both are computed, never configured.
     "hours_since_last_buy", "min_executable",
-    # Bursty DCA's two sizing inputs: the reference the valuation z-score is measured against,
+    # Dippy DCA's two sizing inputs: the reference the valuation z-score is measured against,
     # and the accrued balance expressed in months of budget. Both computed per run.
     "moving_average", "backlog_months",
 }
@@ -162,7 +162,7 @@ def test_every_knob_says_which_way_to_turn_it() -> None:
 
 
 def test_a_knob_shared_by_two_algorithms_describes_each_one() -> None:
-    """``plan`` exists in both Bursty DCA and Options Spread and means different things -- a
+    """``plan`` exists in both Dippy DCA and Options Spread and means different things -- a
     monthly budget in one, a per-position budget in the other.
 
     A bulk edit keyed on the knob name alone rewrote the first match twice, so DCA's monthly
@@ -172,7 +172,7 @@ def test_a_knob_shared_by_two_algorithms_describes_each_one() -> None:
     from src.algorithms.explainers import EXPLAINERS
 
     vocabulary = {
-        "bursty_dca": ("contract", "premium", "delta", "expiry"),
+        "dippy_dca": ("contract", "premium", "delta", "expiry"),
         "options_spread": ("monthly", "accrue", "backlog"),
     }
     for algorithm, foreign in vocabulary.items():

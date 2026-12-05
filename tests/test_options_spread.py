@@ -1043,7 +1043,7 @@ def test_the_tune_page_order_matches_the_config_dataclass() -> None:
     """The dashboard renders in the explainer's order, so a drift here reshuffles the form.
 
     ``plan`` is documented first and is deliberately not a dataclass field: the board is a
-    nested structure living in the config section, exactly as Bursty DCA's is, so it cannot
+    nested structure living in the config section, exactly as Dippy DCA's is, so it cannot
     ride on a flat dataclass of scalars. It is the headline control and reads first.
     """
     from dataclasses import fields as _fields

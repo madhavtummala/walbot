@@ -1,6 +1,6 @@
 """The tradable universe, read from the configured CSV.
 
-Lives here rather than behind an API payload because it is a *data* question. Bursty DCA used
+Lives here rather than behind an API payload because it is a *data* question. Dippy DCA used
 to answer it by importing ``api.api_payloads.universe_payload`` -- an algorithm reaching up
 into the web layer, for a symbol set, so that filtering a plan pulled in FastAPI's payload
 builders and everything they import.
