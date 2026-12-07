@@ -353,7 +353,6 @@ KRE,Other,US Listing,Equity
 LEMB,Other,US Listing,Equity
 LQD,Other,US Listing,Equity
 MBB,Other,US Listing,Equity
-MBWO,Other,US Listing,Equity
 MDY,Other,US Listing,Equity
 MUB,Other,US Listing,Equity
 MUNY,Other,US Listing,Equity
@@ -378,7 +377,6 @@ QUAL,Other,US Listing,Equity
 RSP,Other,US Listing,Equity
 RSPR,Other,US Listing,Equity
 RSPS,Other,US Listing,Equity
-RUT,Other,US Listing,Equity
 RWJ,Other,US Listing,Equity
 RWK,Other,US Listing,Equity
 RWL,Other,US Listing,Equity
@@ -465,7 +463,6 @@ VTI,Broad Market / Large Cap,US Listing,Equity
 VTIP,Other,US Listing,Equity
 VTV,US Mid/Small / Factor,US Listing,Equity
 VTWO,Other,US Listing,Equity
-VVV,Other,US Listing,Equity
 VWO,International Equity,US Listing,Equity
 VWOB,Other,US Listing,Equity
 VXF,Other,US Listing,Equity
@@ -478,6 +475,18 @@ XBI,Other,US Listing,Equity
 XOP,Other,US Listing,Equity
 XRT,Other,US Listing,Equity
 XSD,Other,US Listing,Equity
-XSP,Other,US Listing,Equity
 XYLD,Other,US Listing,Equity
 ZROZ,Other,US Listing,Equity
+SCHG,Broad Market / Large Cap,US Listing,Equity
+VGLT,Fixed Income / Treasury,US Listing,Fixed Income
+XLE,Other,US Listing,Equity
+WCLD,Other,US Listing,Equity
+DDTM,Other,US Listing,Equity
+PMAY,Defined Outcome / Buffer ETF,US Listing,Equity
+PJUN,Defined Outcome / Buffer ETF,US Listing,Equity
+PJUL,Defined Outcome / Buffer ETF,US Listing,Equity
+PAUG,Defined Outcome / Buffer ETF,US Listing,Equity
+VV,Broad Market / Large Cap,US Listing,Equity
+SPTM,Broad Market / Large Cap,US Listing,Equity
+EDV,Fixed Income / Treasury,US Listing,Fixed Income
+DDFM,Other,US Listing,Equity
