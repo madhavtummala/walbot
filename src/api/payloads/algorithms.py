@@ -20,9 +20,9 @@ from ..controls import DEPLOYMENT_KEYS
 
 from ...core.config import (
     DEFAULT_STRATEGY_ID,
-    load_algorithms_config,
+    load_config_document,
     config_transaction,
-    save_algorithms_config,
+    save_config_document,
 )
 from ...algorithms.explainers import explainer_for
 from ...algorithms.registry import canonical_algorithm_id, get_algorithm_class
@@ -139,9 +139,9 @@ def _with_seeded_board(strategy: str, values: dict[str, Any]) -> dict[str, Any]:
 
 
 def algorithm_config_payload(strategy: str) -> dict[str, Any]:
-    """The saved tuning for one algorithm, from the section keyed by its id."""
+    """The saved tuning for one algorithm."""
     strategy = canonical_algorithm_id(strategy)[:80]
-    sections = load_algorithms_config().get("algorithms") or {}
+    sections = load_config_document().get("algorithms") or {}
     if not isinstance(sections, dict):
         sections = {}
     values = sections.get(strategy) if isinstance(sections.get(strategy), dict) else {}
@@ -176,7 +176,7 @@ def save_algorithm_config_payload(strategy: str, values: Any) -> dict[str, Any]:
     if not isinstance(values, dict):
         raise ValueError("Algorithm config must be a JSON object.")
     with config_transaction():
-        raw = load_algorithms_config()
+        raw = load_config_document()
         sections = raw.setdefault("algorithms", {})
         if not isinstance(sections, dict):
             sections = {}
@@ -188,7 +188,7 @@ def save_algorithm_config_payload(strategy: str, values: Any) -> dict[str, Any]:
         existing = sections.get(strategy) if isinstance(sections.get(strategy), dict) else {}
         preserved = {name: existing[name] for name in DEPLOYMENT_KEYS if name in existing}
         sections[strategy] = {**values, **preserved}
-        save_algorithms_config(raw)
+        save_config_document(raw)
     return algorithm_config_payload(strategy)
 
 

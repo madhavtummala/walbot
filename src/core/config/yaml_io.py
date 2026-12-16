@@ -18,7 +18,6 @@ except ImportError:  # pragma: no cover - exercised when PyYAML is not installed
 from .paths import config_file_path
 
 
-
 def _load_yaml_file(config_path: Path) -> dict[str, Any]:
     if not config_path.exists():
         return {}
@@ -30,27 +29,12 @@ def _load_yaml_file(config_path: Path) -> dict[str, Any]:
     return loaded
 
 
-def load_accounts_config(path: str | None = None) -> dict[str, Any]:
+def load_config_document(path: str | None = None) -> dict[str, Any]:
+    """The whole ``walbot.yaml``: accounts, connectors, universe, algorithms and bot settings."""
     return _load_yaml_file(config_file_path(path))
 
 
-def load_connectors_config(path: str | None = None) -> dict[str, Any]:
-    return _load_yaml_file(config_file_path(path))
-
-
-def load_algorithms_config(path: str | None = None) -> dict[str, Any]:
-    return _load_yaml_file(config_file_path(path))
-
-
-def load_algorithm_bot_config(path: str | None = None) -> dict[str, Any]:
-    return _load_yaml_file(config_file_path(path))
-
-
-def load_universe_config(path: str | None = None) -> dict[str, Any]:
-    return _load_yaml_file(config_file_path(path))
-
-
-#: Serialises access to the config documents, since every saver rewrites a whole file.
+#: Serialises access to the config document, since every save rewrites the whole file.
 #:
 #: Reentrant so that :func:`config_transaction` can hold it across a load-modify-save while the
 #: saver inside still takes it in the ordinary way.
@@ -88,31 +72,19 @@ def _save_yaml_config(config: dict[str, Any], config_path: Path) -> Path:
     return config_path
 
 
-def save_algorithm_bot_config(config: dict[str, Any], path: str | None = None) -> Path:
-    return _save_yaml_config(config, config_file_path(path))
-
-
-def save_accounts_config(config: dict[str, Any], path: str | None = None) -> Path:
-    return _save_yaml_config(config, config_file_path(path))
-
-
-def save_algorithms_config(config: dict[str, Any], path: str | None = None) -> Path:
-    return _save_yaml_config(config, config_file_path(path))
-
-
-def save_universe_config(config: dict[str, Any], path: str | None = None) -> Path:
+def save_config_document(config: dict[str, Any], path: str | None = None) -> Path:
     return _save_yaml_config(config, config_file_path(path))
 
 
 def save_universe_symbols(symbols: list[str], path: str | None = None) -> Path:
     with config_transaction():
-        raw_config = load_universe_config(path)
+        raw_config = load_config_document(path)
         universe = raw_config.setdefault("tradable_universe", {})
         if not isinstance(universe, dict):
             universe = {}
             raw_config["tradable_universe"] = universe
         universe["symbols"] = [str(symbol).strip().upper() for symbol in symbols if str(symbol).strip()]
-        return save_universe_config(raw_config, path)
+        return save_config_document(raw_config, path)
 
 
 def _parse_scalar(value: str) -> Any:

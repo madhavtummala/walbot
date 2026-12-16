@@ -408,36 +408,13 @@ def test_with_no_reserve_a_sale_runs_at_plan() -> None:
 
 
 # --------------------------------------------------------------------------------------
-# Starting balances, and the state the old model left behind
+# Starting balances
 # --------------------------------------------------------------------------------------
 
 
 def test_a_new_buy_starts_with_a_full_reserve_and_a_new_sell_with_nothing_deferred() -> None:
     assert resolve_reserve(SymbolState(), 100.0, SETTINGS).reserve == pytest.approx(300.0)
     assert resolve_reserve(SymbolState(), -100.0, SETTINGS).reserve == 0.0
-
-
-def test_spending_the_old_model_did_ahead_of_plan_comes_out_of_the_reserve() -> None:
-    legacy = SymbolState.from_dict({"accrued": -120.0, "last_run_at": START.isoformat(), "month": "2026-01"})
-    resolved = resolve_reserve(legacy, 100.0, SETTINGS)
-
-    assert resolved.reserve == pytest.approx(180.0)
-    assert resolved.pending == 0.0
-    assert resolved.last_run_at == START.isoformat()
-
-
-def test_old_overspending_beyond_the_reserve_is_forgiven_not_repaid() -> None:
-    legacy = SymbolState.from_dict({"accrued": -1_800.0, "last_run_at": START.isoformat()})
-
-    assert resolve_reserve(legacy, 400.0, SETTINGS).reserve == 0.0
-
-
-def test_unspent_budget_from_the_old_model_stays_due() -> None:
-    legacy = SymbolState.from_dict({"accrued": 45.0, "last_run_at": START.isoformat()})
-    resolved = resolve_reserve(legacy, 100.0, SETTINGS)
-
-    assert resolved.pending == pytest.approx(45.0)
-    assert resolved.reserve == pytest.approx(300.0)
 
 
 def test_state_round_trips_in_the_new_shape() -> None:

@@ -226,7 +226,7 @@ def test_each_algorithm_states_a_runnable_default() -> None:
     """A default nobody can parse would be worse than none: it reaches deployments silently."""
     from src.algorithms.registry import get_algorithm_class
 
-    for algorithm_id in ("dippy_dca", "rally_rotation", "options_spread"):
+    for algorithm_id in ("dippy_dca", "rally_rotation", "options_maxxing"):
         assert parse_cron(get_algorithm_class(algorithm_id).cron).expression, algorithm_id
 
 

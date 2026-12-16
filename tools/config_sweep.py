@@ -490,13 +490,6 @@ def dippy_axes() -> list[tuple[str, dict[str, Any]]]:
     return [variant for variant in variants if variant[0] == "baseline" or variant[1] != base]
 
 
-def dca_axes() -> list[tuple[str, dict[str, Any]]]:
-    """Plain DCA as baseline: no reserve, so no dip buying."""
-    base = deployed_tuning("dippy_dca")
-    base["reserve_months"] = 0
-    return [("baseline", dict(base))]
-
-
 def dual_wide_churn() -> list[tuple[str, dict[str, Any]]]:
     """Every brake on membership churn, asked against the wide universe.
 
@@ -524,11 +517,10 @@ def dual_wide_churn() -> list[tuple[str, dict[str, Any]]]:
 
 
 #: One session, in market minutes -- the unit every selection horizon is quoted in.
-SESSION = 390
 
 
 def _ladder(nano: int, micro: int, meso: int, macro: int, weights: tuple[float, ...]) -> dict[str, Any]:
-    """A selection-horizon ladder, written in sessions rather than in minutes.
+    """A selection-horizon ladder, in sessions.
 
     The deployed ladder is 1/2/3/12 sessions weighted 0.10/0.20/0.35/0.35, which puts 65% of
     the score on three sessions or less. Whether that is momentum or noise is the open question
@@ -539,10 +531,7 @@ def _ladder(nano: int, micro: int, meso: int, macro: int, weights: tuple[float, 
     lookback would be answered from a partial window rather than refused.
     """
     return {
-        "selection_horizon_nano_minutes": nano * SESSION,
-        "selection_horizon_micro_minutes": micro * SESSION,
-        "selection_horizon_meso_minutes": meso * SESSION,
-        "selection_horizon_macro_minutes": macro * SESSION,
+        "nano_days": nano, "micro_days": micro, "meso_days": meso, "macro_days": macro,
         "w_nano": weights[0], "w_micro": weights[1], "w_meso": weights[2], "w_macro": weights[3],
     }
 
@@ -653,7 +642,6 @@ GRIDS: dict[str, dict[str, Callable[[], list[tuple[str, dict[str, Any]]]]]] = {
     "rally_rotation": {"axes": dual_axes, "wide": dual_wide, "wide_churn": dual_wide_churn,
                       "y2023": dual_2023, "confirm": dual_confirm, "sticky": dual_sticky},
     "dippy_dca": {"axes": dippy_axes},
-    "dca": {"axes": dca_axes},
 }
 
 
@@ -753,7 +741,7 @@ def write_results(runs: list[Run], path: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--algorithm", default="rally_rotation",
-                        choices=["rally_rotation", "dippy_dca", "dca"])
+                        choices=["rally_rotation", "dippy_dca"])
     parser.add_argument("--starting-equity", type=float, default=None,
                         help="override the backtest stake; a DCA plan needs one that funds it")
     parser.add_argument("--cost-bps", type=float, default=0.0,

@@ -86,48 +86,6 @@ def test_algorithms_state_horizons_in_days_not_bars_or_minutes() -> None:
     assert RallyRotationConfig().macro_days == 12
 
 
-def test_the_newest_horizon_key_wins_over_every_stale_one() -> None:
-    """Four generations of key can sit in one saved config; the newest has to win.
-
-    Bars on a 15-minute grid, then market minutes, then days under a long name, then days under
-    a short one. A reader that preferred an older key would silently replay a horizon nobody had
-    set since three migrations ago.
-    """
-    from src.algorithms.rally_rotation.algorithm import RallyRotationAlgorithm
-
-    class _Runtime:
-        algorithm_configs = {
-            "rally_rotation": {
-                "selection_horizon_macro": 320,           # bars           -> 12 days
-                "selection_horizon_macro_minutes": 2400,  # minutes        -> 6 days
-                "selection_horizon_macro_days": 40,       # the long spelling
-                "macro_days": 60,                         # the one that counts
-            }
-        }
-
-    assert RallyRotationAlgorithm(_Runtime()).tuning(_Runtime()).macro_days == 60
-
-    class _LongDays:
-        algorithm_configs = {"rally_rotation": {"selection_horizon_macro": 320,
-                                                "selection_horizon_macro_minutes": 2400,
-                                                "selection_horizon_macro_days": 40}}
-
-    assert RallyRotationAlgorithm(_LongDays()).tuning(_LongDays()).macro_days == 40
-
-    class _Older:
-        algorithm_configs = {"rally_rotation": {"selection_horizon_macro": 320,
-                                                "selection_horizon_macro_minutes": 2400}}
-
-    # 2400 minutes / 390 = 6.15 sessions, rounded to the nearest whole day.
-    assert RallyRotationAlgorithm(_Older()).tuning(_Older()).macro_days == 6
-
-    class _Oldest:
-        algorithm_configs = {"rally_rotation": {"selection_horizon_macro": 320}}
-
-    # 320 bars x 15 minutes = 4800 minutes = 12.3 sessions.
-    assert RallyRotationAlgorithm(_Oldest()).tuning(_Oldest()).macro_days == 12
-
-
 def test_live_signals_are_ordered_by_score_not_by_its_magnitude() -> None:
     """The dashboard list should read in the order the ranking was decided in.
 

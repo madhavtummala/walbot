@@ -46,16 +46,9 @@ from .paths import (
     config_file_path,
 )
 from .yaml_io import (
-    load_accounts_config,
-    load_algorithm_bot_config,
-    load_algorithms_config,
-    load_connectors_config,
-    load_universe_config,
+    load_config_document,
     config_transaction,
-    save_accounts_config,
-    save_algorithm_bot_config,
-    save_algorithms_config,
-    save_universe_config,
+    save_config_document,
     save_universe_symbols,
 )
 from .accounts import (
@@ -108,15 +101,8 @@ __all__ = [
     "config_file_path",
     "get_account_broker_type",
     "get_config",
-    "load_accounts_config",
-    "load_algorithm_bot_config",
-    "load_algorithms_config",
-    "load_connectors_config",
-    "load_universe_config",
+    "load_config_document",
     "config_transaction",
-    "save_accounts_config",
-    "save_algorithm_bot_config",
-    "save_algorithms_config",
-    "save_universe_config",
+    "save_config_document",
     "save_universe_symbols",
 ]

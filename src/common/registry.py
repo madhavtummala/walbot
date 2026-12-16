@@ -52,12 +52,8 @@ class Registry(Generic[T]):
     def normalize(self, name: str) -> str:
         return str(name or "").strip().lower()
 
-    def canonical(self, name: str) -> str:
-        """The name in its registered spelling."""
-        return self.normalize(name)
-
     def __contains__(self, name: object) -> bool:
-        return self.canonical(str(name)) in self._entries
+        return self.normalize(str(name)) in self._entries
 
     def __iter__(self) -> Iterator[str]:
         return iter(sorted(self._entries))
@@ -70,7 +66,7 @@ class Registry(Generic[T]):
 
     def get(self, name: str) -> Type[T]:
         """The class registered under ``name``, importing it if it is still a path."""
-        canonical = self.canonical(name)
+        canonical = self.normalize(name)
         entry = self._entries.get(canonical)
         if entry is None:
             known = ", ".join(self.names()) or "none registered"

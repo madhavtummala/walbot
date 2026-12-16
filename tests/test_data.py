@@ -210,45 +210,6 @@ def test_read_history_prefers_the_finest_tier_that_covers_the_window(tmp_path) -
     assert set(blended["interval_minutes"]) == {5}
 
 
-def test_the_store_migrates_category_rows_onto_interval_minutes(tmp_path) -> None:
-    """EOD and intraday were two categories of the same thing; the accumulated rows survive.
-
-    The backtester's depth *is* this cache, so a migration that dropped rows would quietly
-    shorten every replay window rather than failing loudly.
-    """
-    import duckdb
-
-    db_path = str(tmp_path / "legacy.duckdb")
-    with duckdb.connect(db_path) as connection:
-        connection.execute(
-            """
-            CREATE TABLE market_bars (
-                category VARCHAR NOT NULL, provider VARCHAR NOT NULL, symbol VARCHAR NOT NULL,
-                timeframe VARCHAR NOT NULL, timestamp TIMESTAMPTZ NOT NULL,
-                open DOUBLE NOT NULL, high DOUBLE NOT NULL, low DOUBLE NOT NULL,
-                close DOUBLE NOT NULL, volume DOUBLE NOT NULL, adjusted_close DOUBLE,
-                raw_json VARCHAR,
-                PRIMARY KEY (category, provider, symbol, timeframe, timestamp)
-            )
-            """
-        )
-        connection.executemany(
-            "INSERT INTO market_bars VALUES (?, ?, ?, ?, ?, 100, 101, 99, 100.5, 1000, 100.5, NULL)",
-            [
-                ("eod_market_data", "schwab", "SPY", "1d", datetime(2026, 5, 4, 20, tzinfo=timezone.utc)),
-                ("eod_market_data", "schwab", "SPY", "1d", datetime(2026, 5, 5, 20, tzinfo=timezone.utc)),
-                ("intraday_market_data", "schwab", "SPY", "15m", datetime(2026, 5, 5, 14, 30, tzinfo=timezone.utc)),
-            ],
-        )
-
-    summary = duckdb_store.market_bars_summary(db_path=db_path)
-
-    assert sum(row["rows"] for row in summary) == 3, "no row is lost in the migration"
-    assert {(row["interval_minutes"], row["rows"]) for row in summary} == {(1440, 2), (15, 1)}
-    # And the migrated rows are readable through the new path, not just countable.
-    assert len(duckdb_store.read_bars("SPY", interval_minutes=15, db_path=db_path)) == 1
-
-
 def test_provider_bars_are_stamped_when_the_close_happened() -> None:
     """Providers stamp a bar at its start; the close is the price at its end.
 
@@ -541,7 +502,7 @@ def test_bars_are_stored_on_a_fresh_connection(tmp_path) -> None:
     Under DuckDB 2.0 a result read with ``fetchone()`` stays "unfinished", and the next
     ``register()`` on that connection is refused. The schema-version check did exactly that,
     so every write after the upgrade failed and the cache froze at its last session. Two writes
-    in a row -- the second on a database whose migration already ran -- is the failing shape.
+    in a row -- the second on a database whose schema already exists -- is the failing shape.
     """
     db_path = str(tmp_path / "fresh.duckdb")
     duckdb_store.write_market_bars("schwab", "SPY", 1440, _bars(["2026-01-02"]), db_path=db_path)

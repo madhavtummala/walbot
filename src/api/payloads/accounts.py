@@ -21,9 +21,9 @@ from ...core.config import (
     UnknownAccountError,
     get_account_broker_type,
     get_config,
-    load_accounts_config,
+    load_config_document,
     config_transaction,
-    save_accounts_config,
+    save_config_document,
 )
 from ...common.lazy_field import LazyField
 from ...core.interfaces import MARKET_TZ
@@ -283,7 +283,7 @@ def _account_items(raw: dict[str, Any]) -> dict[str, Any]:
 
 def accounts_payload() -> dict[str, Any]:
     """Every deployment target, with whether its credentials are actually present."""
-    raw = load_accounts_config()
+    raw = load_config_document()
     items = _account_items(raw)
     controls = load_controls()
     # Several algorithms may be deployed to one account, so this is a list per account. The
@@ -326,7 +326,7 @@ def save_account_payload(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Target id may only contain letters, numbers, dashes, and underscores.")
 
     with config_transaction():
-        raw = load_accounts_config()
+        raw = load_config_document()
         accounts = raw.setdefault("accounts", {})
         if not isinstance(accounts, dict):
             accounts = {}
@@ -344,14 +344,14 @@ def save_account_payload(body: dict[str, Any]) -> dict[str, Any]:
         items[account_id] = section
         if not raw.get("default"):
             raw["default"] = account_id
-        save_accounts_config(raw)
+        save_config_document(raw)
     return accounts_payload()
 
 
 def delete_account_payload(account_id: str) -> dict[str, Any]:
     account_id = str(account_id or "").strip()
     with config_transaction():
-        raw = load_accounts_config()
+        raw = load_config_document()
         items = _account_items(raw)
         if account_id not in items:
             raise ValueError(f"No deployment target named {account_id}.")
@@ -374,7 +374,7 @@ def delete_account_payload(account_id: str) -> dict[str, Any]:
         items.pop(account_id)
         if str(raw.get("default") or "") == account_id:
             raw["default"] = next(iter(items), "")
-        save_accounts_config(raw)
+        save_config_document(raw)
     return accounts_payload()
 
 

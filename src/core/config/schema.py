@@ -13,7 +13,7 @@ from ...data.universe import load_tradable_names
 from ...common.config_utils import direct_or_env
 from .coercion import _algorithm_sections, _config_value, _normalize_data_sources, _parse_symbols, _provider_credential, _provider_secret, _section, _str_to_bool, reader
 from .defaults import ALGORITHM_EQUITY_CAP, ALPACA_BASE_URL, ALPACA_DATA_FEED, ALPHA_VANTAGE_MAX_SYMBOLS, ALPHA_VANTAGE_NEWS_CSV, ALPHA_VANTAGE_NEWS_LIMIT, ALPHA_VANTAGE_NEWS_LOOKBACK_DAYS, ALPHA_VANTAGE_REQUEST_DELAY_SECONDS, BACKTEST_STARTING_EQUITY, CASH_BUFFER, CASH_EQUIVALENTS, DEFAULT_STRATEGY_ID, DIVIDEND_PROVIDER_ORDER, EOD_MARKET_DATA_PROVIDER_ORDER, HISTORY_EXTRA_BUFFER_DAYS, INTRADAY_MARKET_DATA_PROVIDER_ORDER, KILL_SWITCH, MARKET_DATA_BAR_MINUTES, MARKET_DATA_CACHE_TTL_SECONDS, MARKET_DATA_PROVIDER_ORDER, MAX_PORTFOLIO_EXPOSURE, MAX_WEIGHT_PER_SYMBOL, MIN_TRADE_DOLLARS, MOMENTUM_LOOKBACK_DAYS, NEWS_SENTIMENT_CACHE_TTL_SECONDS, NEWS_SENTIMENT_PROVIDER_ORDER, REBALANCE_THRESHOLD, SYMBOLS, TRADABLES_CSV, TRANSACTION_COST_BPS, UNNAMED_ACCOUNT_ID
-from .yaml_io import load_accounts_config, load_algorithm_bot_config, load_algorithms_config, load_connectors_config, load_universe_config
+from .yaml_io import load_config_document
 
 from .accounts import UnknownAccountError, _normalize_accounts_config
 
@@ -79,9 +79,10 @@ class Config:
 
 
 def get_config(account_id: str | None = None, strategy_id: str | None = None) -> Config:
-    raw_algorithm_bot_config = load_algorithm_bot_config()
-    raw_accounts_config = load_accounts_config()
-    default_account_id, account_items = _normalize_accounts_config(raw_accounts_config)
+    # One read: every section lives in the same document, and reading it once per section was
+    # five parses of one file -- and five chances to see it mid-save.
+    document = load_config_document()
+    default_account_id, account_items = _normalize_accounts_config(document)
     if not default_account_id:
         default_account_id = os.getenv("TRADING_ACCOUNT_ID") or UNNAMED_ACCOUNT_ID
     selected_account_id = str(account_id or os.getenv("TRADING_ACCOUNT_ID") or default_account_id)
@@ -94,19 +95,16 @@ def get_config(account_id: str | None = None, strategy_id: str | None = None) ->
         selected_account_id = default_account_id if default_account_id in account_items else next(iter(account_items))
         account_config = _section(account_items, selected_account_id)
 
-    raw_universe_config = load_universe_config()
-    universe = _section(raw_universe_config, "tradable_universe")
-    raw_algorithms_config = load_algorithms_config()
-    algorithm_configs = _algorithm_sections(raw_algorithms_config)
+    universe = _section(document, "tradable_universe")
+    algorithm_configs = _algorithm_sections(document)
 
     selected_strategy_id = canonical_algorithm_id(str(strategy_id or DEFAULT_STRATEGY_ID))
     algorithm = _section(algorithm_configs, selected_strategy_id)
-    algorithm_bot = _section(raw_algorithm_bot_config, "algorithm_bot")
-    runtime = _section(raw_algorithm_bot_config, "runtime")
-    social = _section(raw_algorithm_bot_config, "social")
-    alpha_vantage = _section(raw_algorithm_bot_config, "alpha_vantage")
-    raw_connectors_config = load_connectors_config()
-    data_sources = _normalize_data_sources(raw_connectors_config)
+    algorithm_bot = _section(document, "algorithm_bot")
+    runtime = _section(document, "runtime")
+    social = _section(document, "social")
+    alpha_vantage = _section(document, "alpha_vantage")
+    data_sources = _normalize_data_sources(document)
     market_sources = _section(data_sources, "market_data")
     intraday_market_sources = _section(data_sources, "intraday_market_data")
     eod_market_sources = _section(data_sources, "eod_market_data")

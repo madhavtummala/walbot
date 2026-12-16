@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from src.connectors.grid import resolve_bar_minutes
 from src.connectors.sources import INTRADAY_MARKET_CATEGORY
-from src.core.config import MARKET_DATA_BAR_MINUTES, get_config, load_algorithms_config
+from src.core.config import MARKET_DATA_BAR_MINUTES, get_config, load_config_document
 from src.core.config.defaults import BACKTEST_PERIOD
 from src.data.duckdb_store import DAILY_INTERVAL_MINUTES, clear_market_bars, market_bars_summary
 from src.data.provider_cache import clear_cached_payloads
@@ -27,7 +27,7 @@ EOD_TIMEZONE = ZoneInfo("America/New_York")
 
 
 def _algorithm_symbols(algorithm_id: str | None = None) -> list[str]:
-    raw = load_algorithms_config()
+    raw = load_config_document()
     algorithms = raw.get("algorithms", raw) if isinstance(raw, dict) else {}
     if algorithm_id:
         if not isinstance(algorithms, dict) or algorithm_id not in algorithms:

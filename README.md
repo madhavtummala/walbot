@@ -89,10 +89,6 @@ STATE_DUCKDB_PATH=data/walbot.duckdb
 ALPHA_VANTAGE_NEWS_CSV=data/social_trends.csv
 ```
 
-The config used to be seven files, and the per-section `TRADING_*_FILE` variables that
-addressed them still work — `src/core/config/paths.py` falls back to each only when it is set
-explicitly. Leave them unset and every section is read from the one file.
-
 After setup, run the dashboard with the command in [Running the Dashboard](#running-the-dashboard).
 
 There are no `--bot` / `--mcp` process-wide modes. The dashboard, the bot scheduler, and the
@@ -107,7 +103,7 @@ lives on the algorithm's own section in `walbot.yaml`, beside its tuning:
 
 ```yaml
 algorithms:
-  options_spread:
+  options_maxxing:
     account_id: local_paper   # omit to leave it undeployed
     enabled: false
     cron: 2/10 10-15 * * 1-5  # empty means an agent drives it

@@ -132,27 +132,14 @@ class RallyRotationConfig:
     # =====================================================================================
     # Last because it's the least likely thing to want changed and the easiest to break: the
     # score is a robust cross-sectional z-score, so changing one horizon changes what every name
-    # scores. Selection horizons in market days; :func:`days_knob` migrates two older units
-    # (an assumed 15-minute bar grid, then market minutes) still on disk.
+    # scores. Selection horizons in market days.
     #
     # ``nano_days`` is exposed but should be left at 1 -- removing the horizon outright measured
     # worse than zeroing its weight, and the reason isn't established. Treat as unexplained.
-    nano_days: int = field(default=1, metadata={
-        "legacy_days_key": "selection_horizon_nano_days",
-        "legacy_minutes_key": "selection_horizon_nano_minutes",
-        "legacy_key": "selection_horizon_nano"})
-    micro_days: int = field(default=2, metadata={
-        "legacy_days_key": "selection_horizon_micro_days",
-        "legacy_minutes_key": "selection_horizon_micro_minutes",
-        "legacy_key": "selection_horizon_micro"})
-    meso_days: int = field(default=3, metadata={
-        "legacy_days_key": "selection_horizon_meso_days",
-        "legacy_minutes_key": "selection_horizon_meso_minutes",
-        "legacy_key": "selection_horizon_meso"})
-    macro_days: int = field(default=12, metadata={
-        "legacy_days_key": "selection_horizon_macro_days",
-        "legacy_minutes_key": "selection_horizon_macro_minutes",
-        "legacy_key": "selection_horizon_macro"})
+    nano_days: int = 1
+    micro_days: int = 2
+    meso_days: int = 3
+    macro_days: int = 12
     #: Blend weights, one per horizon. Slow-dominant by design; a slow-heavier blend
     #: (.10/.25/.60) measured worse on return in all three replay windows.
     w_nano: float = 0.05
@@ -162,7 +149,7 @@ class RallyRotationConfig:
     #: Market days of smoothing on the composite score. Was 45 *minutes*, which on daily bars
     #: rounds to a single sample -- the smoothing was silently switched off wherever the cache
     #: held no intraday bars.
-    score_ema_days: int = field(default=3, metadata={"legacy_minutes_key": "score_ema_minutes"})
+    score_ema_days: int = 3
     #: Median/MAD rather than mean/standard deviation, so one event-driven spike does not
     #: flatten everyone else's score.
     robust_zscore: bool = True
