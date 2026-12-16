@@ -89,13 +89,11 @@ class SymbolState:
     ``pending`` is budget that is due but has not filled yet -- mostly the remainder share
     rounding left behind. ``reserve`` is the dip money for a buy (full when untouched) and the
     deferred sales for a sell (empty when untouched); ``None`` means never set.
-    ``legacy_accrued`` carries the old single balance across the upgrade, once.
     """
 
     pending: float = 0.0
     reserve: float | None = None
     last_run_at: str = ""
-    legacy_accrued: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -108,10 +106,6 @@ class SymbolState:
     def from_dict(cls, raw: Any) -> SymbolState:
         if not isinstance(raw, dict):
             return cls()
-        if "pending" not in raw and "accrued" in raw:
-            # The old model kept one signed balance: positive was unspent budget, negative was
-            # spending already done ahead of plan. Resolved against the budget in ``plan``.
-            return cls(last_run_at=str(raw.get("last_run_at") or ""), legacy_accrued=as_float(raw.get("accrued")))
         reserve = raw.get("reserve")
         return cls(
             pending=as_float(raw.get("pending")),
@@ -152,21 +146,11 @@ def resolve_reserve(state: SymbolState, monthly_budget: float, settings: DippyCo
     A buy starts full -- the reserve is money set aside up front, and the replays showed that
     building it out of the budget instead is just holding cash back, which loses to plain DCA.
     A sell starts with nothing deferred.
-
-    State from the old model carries over: spending it already did ahead of plan is that same
-    dip money already spent, so it comes out of the reserve (anything beyond the reserve is
-    forgiven rather than repaid), and unspent budget stays due.
     """
     if state.reserve is not None:
         return state
-    capacity = reserve_capacity(monthly_budget, settings)
     buying = monthly_budget >= 0
-    legacy = state.legacy_accrued
-    if legacy is None:
-        return replace(state, reserve=capacity if buying else 0.0)
-    pending = max(legacy, 0.0)
-    reserve = min(max(capacity + min(legacy, 0.0), 0.0), capacity) if buying else 0.0
-    return replace(state, pending=state.pending + pending, reserve=reserve, legacy_accrued=None)
+    return replace(state, reserve=reserve_capacity(monthly_budget, settings) if buying else 0.0)
 
 
 def min_executable(price: float, supports_fractional_shares: bool) -> float:

@@ -7,7 +7,7 @@ from typing import Any
 from .coercion import _normalize_keyed_items
 from .defaults import UNNAMED_ACCOUNT_ID
 
-from .yaml_io import load_accounts_config
+from .yaml_io import load_config_document
 
 
 class UnknownAccountError(KeyError):
@@ -43,7 +43,7 @@ def get_account_broker_type(account_id: str) -> str:
     Raises rather than guessing, since defaulting an unrecognised account to a brokerage
     could move real money in the wrong account.
     """
-    raw = load_accounts_config()
+    raw = load_config_document()
     _, items = _normalize_accounts_config(raw)
     account = items.get(account_id, {})
     if not account:

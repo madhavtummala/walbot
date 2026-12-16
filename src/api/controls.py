@@ -8,10 +8,8 @@ from src.algorithms.registry import canonical_algorithm_id
 from src.common.config_utils import as_bool
 from src.core.config import (
     config_transaction,
-    load_algorithm_bot_config,
-    load_algorithms_config,
-    save_algorithm_bot_config,
-    save_algorithms_config,
+    load_config_document,
+    save_config_document,
 )
 
 logger = logging.getLogger(__name__)
@@ -209,8 +207,7 @@ def _controls_from_algorithms_config(path: str | None = None) -> dict[str, Any]:
     """Read every algorithm section's deployment keys into a controls document."""
     from src.core.config.coercion import _algorithm_sections
 
-    sections = _algorithm_sections(load_algorithms_config(path))
-    algorithm_bot = load_algorithm_bot_config(path).get("algorithm_bot")
+    sections = _algorithm_sections(load_config_document(path))
     return {
         "deployments": [
             {"algorithm": algorithm, **{key: section[key] for key in DEPLOYMENT_KEYS if key in section}}
@@ -231,7 +228,7 @@ def save_controls(controls: dict[str, Any], path: str | None = None) -> dict[str
     # document from what it just read, so a concurrent save landing in between would be
     # overwritten wholesale. See :func:`config_transaction`.
     with config_transaction():
-        document = load_algorithms_config(path)
+        document = load_config_document(path)
         sections = document.get("algorithms") if isinstance(document.get("algorithms"), dict) else document
         for algorithm, section in sections.items():
             if not isinstance(section, dict) or algorithm in {"algorithm_bot", "runtime"}:
@@ -249,11 +246,5 @@ def save_controls(controls: dict[str, Any], path: str | None = None) -> dict[str
         # its deployment keys, so the dashboard can deploy an algorithm nobody has tuned.
         for algorithm, deployment in deployed.items():
             sections[algorithm] = {key: deployment[key] for key in DEPLOYMENT_KEYS}
-        save_algorithms_config(document, path)
-
-        # Re-read rather than reuse ``document``: by default every section resolves to the one
-        # unified walbot.yaml, so this has to pick up the algorithms written just above --
-        # and when the sections are split across files it is a separate document anyway.
-        bot_document = load_algorithm_bot_config(path)
-        save_algorithm_bot_config(bot_document, path)
+        save_config_document(document, path)
     return sanitized

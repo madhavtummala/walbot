@@ -57,7 +57,7 @@ ALPHA_VANTAGE_NEWS_LOOKBACK_DAYS = 30
 ALPHA_VANTAGE_NEWS_LIMIT = 50
 ALPHA_VANTAGE_MAX_SYMBOLS = 20
 ALPHA_VANTAGE_REQUEST_DELAY_SECONDS = 0.0
-#: One document holds every section, overridable with ``TRADING_CONFIG_FILE``.
+#: One file holds every section.
 CONFIG_FILE = "config/walbot.yaml"
 MARKET_DATA_PROVIDER_ORDER: list[str] = []
 INTRADAY_MARKET_DATA_PROVIDER_ORDER: list[str] = ["yfinance"]
@@ -72,7 +72,7 @@ NEWS_SENTIMENT_CACHE_TTL_SECONDS = 1800
 ALGORITHM_IDS = {
     "dippy_dca",
     "rally_rotation",
-    "options_spread",
+    "options_maxxing",
 }
 
 #: Used wherever no strategy was selected.

@@ -61,31 +61,6 @@ def bar_end_timestamps(timestamps: pd.Series, interval_minutes: int) -> pd.Serie
     return closes.dt.tz_localize(MARKET_TIMEZONE, nonexistent="shift_forward", ambiguous=True).dt.tz_convert("UTC")
 
 
-def parse_interval_minutes(timeframe: Any, default: int = 0) -> int:
-    """Resolution in minutes from either a number or a timeframe string like ``15m``/``1d``.
-
-    Kept tolerant because the same value arrives as an int from algorithms, as ``"15m"`` from
-    provider code, and as whatever was written to the cache before this column existed.
-    """
-    if isinstance(timeframe, (int, float)) and not isinstance(timeframe, bool):
-        return int(timeframe) if timeframe > 0 else default
-    text = str(timeframe or "").strip().lower()
-    if not text:
-        return default
-    try:
-        if text.endswith("min"):
-            return int(text[:-3])
-        if text.endswith("m"):
-            return int(text[:-1])
-        if text.endswith("h"):
-            return int(text[:-1]) * 60
-        if text.endswith("d"):
-            return int(text[:-1]) * DAILY_INTERVAL_MINUTES
-        return int(text)
-    except ValueError:
-        return default
-
-
 def _drop_unclosed_bars(bars: pd.DataFrame, interval_minutes: int, now: datetime | None = None) -> pd.DataFrame:
     """Discard bars whose interval has not finished yet.
 
@@ -369,7 +344,7 @@ def connection_is_read_only(connection: Any) -> bool:
 def pooled_connections(db_path: str | None = None, *, read_only: bool = False):
     """Hold one connection open for the duration of a batch job.
 
-    Opening a connection and running its schema migrations costs a few ms -- nothing once, but
+    Opening a connection and creating its schema costs a few ms -- nothing once, but
     ruinous across a backtest's thousands of reads. Deliberately opt-in: DuckDB permits only one
     read-write process at a time, so holding a connection permanently would lock out the API
     server, the MCP server and every CLI tool.
@@ -443,52 +418,6 @@ def close_connections() -> None:
                 pass
 
 
-def _market_bars_columns(connection) -> set[str]:
-    try:
-        rows = connection.execute("PRAGMA table_info('market_bars')").fetchall()
-    except Exception:
-        return set()
-    return {str(row[1]) for row in rows}
-
-
-def _migrate_market_bars(connection) -> None:
-    """Fold the old ``(category, timeframe)`` key into a single ``interval_minutes`` column.
-
-    EOD and intraday were separate categories with separate read paths, which is exactly the
-    split this store no longer makes: both are timestamped bars, differing only in resolution.
-    The migration is row-preserving because the cache accumulates intraday history from live
-    runs and the backtester's depth is that history -- see ``src/execution/replay.py``.
-    """
-    columns = _market_bars_columns(connection)
-    if not columns or "interval_minutes" in columns:
-        return
-
-    timeframes = [str(row[0]) for row in connection.execute("SELECT DISTINCT timeframe FROM market_bars").fetchall()]
-    connection.execute("ALTER TABLE market_bars RENAME TO market_bars_legacy")
-    _create_market_bars(connection)
-    # CASE over the distinct timeframes actually present, so the mapping runs in DuckDB rather
-    # than pulling every row through Python.
-    if timeframes:
-        cases = " ".join(
-            f"WHEN timeframe = '{timeframe}' THEN {parse_interval_minutes(timeframe, DAILY_INTERVAL_MINUTES)}"
-            for timeframe in timeframes
-        )
-        interval_sql = f"CASE {cases} ELSE {DAILY_INTERVAL_MINUTES} END"
-        connection.execute(
-            f"""
-            INSERT OR REPLACE INTO market_bars
-                (provider, symbol, interval_minutes, timestamp, open, high, low, close, volume,
-                 adjusted_close, raw_json)
-            SELECT provider, symbol, {interval_sql}, timestamp, open, high, low, close, volume,
-                   adjusted_close, raw_json
-            FROM market_bars_legacy
-            """
-        )
-    moved = _scalar(connection, "SELECT COUNT(*) FROM market_bars")
-    connection.execute("DROP TABLE market_bars_legacy")
-    logger.info("Migrated %s cached market bars onto interval_minutes", moved)
-
-
 def _create_market_bars(connection) -> None:
     connection.execute(
         """
@@ -507,64 +436,6 @@ def _create_market_bars(connection) -> None:
             PRIMARY KEY (provider, symbol, interval_minutes, timestamp)
         )
         """
-    )
-
-
-#: Bumped when stored rows need rewriting rather than just re-reading. Recorded in app_state
-#: so a migration runs once per database instead of on every connect.
-MARKET_BARS_SCHEMA_VERSION = 2
-
-
-def _migrate_bar_timestamps(connection) -> None:
-    """Restamp already-cached bars from bar-start to bar-end, once.
-
-    Everything written before this ran carries the provider's own convention, which is what
-    made Alpaca, Schwab and yfinance disagree by up to twenty hours about the same session.
-    Rewriting in place is safe because the transformation is a pure function of
-    ``(timestamp, interval_minutes)`` -- see :func:`bar_end_timestamps`.
-    """
-    try:
-        rows = connection.execute(
-            "SELECT value FROM app_state WHERE key = 'market_bars_schema_version'"
-        ).fetchall()
-        row = rows[0] if rows else None
-    except Exception:
-        return
-    if row and int(str(row[0]).strip('"')) >= MARKET_BARS_SCHEMA_VERSION:
-        return
-
-    before = _scalar(connection, "SELECT COUNT(*) FROM market_bars")
-    # Rebuilt through INSERT OR REPLACE rather than updated in place: two stamps can normalise
-    # onto the same session (a provider that filed one session at both 00:00 and 01:00), and
-    # an in-place UPDATE would abort on the primary key instead of collapsing the duplicate.
-    connection.execute("ALTER TABLE market_bars RENAME TO market_bars_restamp")
-    _create_market_bars(connection)
-    # Interpolated rather than bound: DuckDB will not take a parameter inside INTERVAL or
-    # AT TIME ZONE. All three are module constants, never caller input.
-    connection.execute(
-        f"""
-        INSERT OR REPLACE INTO market_bars
-            (provider, symbol, interval_minutes, timestamp, open, high, low, close, volume,
-             adjusted_close, raw_json)
-        SELECT provider, symbol, interval_minutes,
-               CASE WHEN interval_minutes < {DAILY_INTERVAL_MINUTES}
-                    THEN timestamp + INTERVAL (interval_minutes) MINUTE
-                    ELSE (CAST(timestamp AT TIME ZONE 'UTC' AS DATE)
-                          + INTERVAL {SESSION_CLOSE_HOUR} HOUR) AT TIME ZONE '{MARKET_TIMEZONE}'
-               END,
-               open, high, low, close, volume, adjusted_close, raw_json
-        FROM market_bars_restamp
-        """
-    )
-    after = _scalar(connection, "SELECT COUNT(*) FROM market_bars")
-    connection.execute("DROP TABLE market_bars_restamp")
-    connection.execute(
-        "INSERT OR REPLACE INTO app_state (key, value, updated_at) VALUES (?, ?, ?)",
-        ["market_bars_schema_version", str(MARKET_BARS_SCHEMA_VERSION), utc_now()],
-    )
-    logger.info(
-        "Restamped %s cached bars to bar-end timestamps (%s collapsed as duplicates)",
-        after, before - after,
     )
 
 
@@ -600,7 +471,6 @@ def _scalar(connection, query: str, params: list[Any] | None = None) -> int:
 
 def initialize_schema(connection) -> None:
     _create_market_bars(connection)
-    _migrate_market_bars(connection)
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS sentiment_records (
@@ -653,9 +523,6 @@ def initialize_schema(connection) -> None:
         """
     )
     create_dividends_table(connection)
-    connection.execute("UPDATE market_bars SET adjusted_close = close WHERE adjusted_close IS NULL")
-    # Last, because it records its own completion in app_state, which is created just above.
-    _migrate_bar_timestamps(connection)
 
 
 def _normalize_bars(df: pd.DataFrame | None) -> pd.DataFrame:

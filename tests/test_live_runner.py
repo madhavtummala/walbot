@@ -131,4 +131,3 @@ def test_live_runner_exits_when_market_clock_is_closed(monkeypatch) -> None:
     live_runner.run_once()
 
     assert not called["data_client"]
-

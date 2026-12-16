@@ -1,4 +1,4 @@
-"""Tuning for Options Spread.
+"""Tuning for Options Maxxing.
 
 A bull-regime, pullback-entry, rebound-exit long-call strategy. Three gates decide whether a
 candidate trades: is the bull thesis intact, are the entry and target levels ones comparable
@@ -6,7 +6,7 @@ sessions actually reached, and does the base case pay through the full greeks.
 
 Everything not here is a constant below -- window lengths, tolerances, the ATR period -- because
 none of those is a decision anyone would make differently. The measurements behind these defaults
-are in ``docs/options-spread.md``; the reasoning is on each field.
+are in ``docs/options-maxxing.md``; the reasoning is on each field.
 
 Two pairs read together and should be set together. ``entry_reach`` and ``exit_reach`` are both
 "the share of comparable sessions that reached this level", so they are probabilities you can
@@ -18,7 +18,7 @@ position at the deadline is sold at whatever is offered.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from ...common.config_utils import as_float
@@ -88,7 +88,7 @@ IV_FIRM_BAD = 1.0
 
 
 @dataclass(frozen=True)
-class OptionsSpreadConfig:
+class OptionsMaxxingConfig:
     # Ordered by how much each one moves the outcome, most consequential first. Related knobs
     # stay adjacent where their importance is comparable.
 
@@ -175,6 +175,11 @@ class OptionsSpreadConfig:
     #: P(adverse move > 4%) separate from the unconditional rate (37--39% against 24%).
     min_bear_trend_strength: float = 1.50
 
+    #: A call may only open on a symbol Rally Rotation ranks in its top N among the call board,
+    #: by Rally Rotation's own score and gates (see :mod:`.rally`). Zero turns the gate off.
+    #: Entry only: a held position keeps its own exit logic whatever the ranking does next, and
+    #: puts are never gated by it -- a rally ranking says nothing about a short.
+    rally_top_n: int = 0
 
     #: Nearest expiry to trade. Under a week the theta curve is steepest.
     min_dte: int = 10
@@ -198,10 +203,7 @@ class OptionsSpreadConfig:
     #: SMH ticks the put-side reading blocked 2% of them and was the *only* blocker on 0 -- every
     #: session it refused was already refused by the trend gates, which is two names for one
     #: filter.
-    #:
-    #: Renamed from ``max_gap_down_atr``, which named one end of a gate that has two. Saved
-    #: configs carrying the old key are still read through it -- see ``legacy_key``.
-    gap_atr: float = field(default=1.0, metadata={"legacy_key": "max_gap_down_atr"})
+    gap_atr: float = 1.0
 
     #: Ceiling on annualised realised volatility. Past it the premium already prices a bigger
     #: move than the model forecasts, so a correct call still loses.
@@ -299,7 +301,7 @@ class OptionsSpreadConfig:
 # =========================================================================================
 
 #: Where the budget board lives inside this algorithm's config section --
-#: ``algorithms.options_spread.plan``, read and written through ``/api/algorithm-config`` like
+#: ``algorithms.options_maxxing.plan``, read and written through ``/api/algorithm-config`` like
 #: every other knob. Same key Dippy DCA uses for the same reason: a nested structure needs its
 #: own reader, and the Tune screen renders it through a purpose-built editor.
 

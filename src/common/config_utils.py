@@ -1,26 +1,18 @@
 """Type coercion, parsing, and configuration helper utilities.
 
-Consolidates scalar conversions, symbol list parsing, and legacy bar-to-minute
-knob translations so algorithms, brokerages, and API payloads share a single set
-of robust, single-purpose functions.
+Consolidates scalar conversions, symbol list parsing, and the typed config loader so
+algorithms, brokerages, and API payloads share a single set of robust, single-purpose
+functions.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import logging
 import math
 import os
 from typing import Any, Mapping, Sequence, TypeVar
 
-from ..data.bars import TRADING_MINUTES_PER_DAY
-
-logger = logging.getLogger(__name__)
-
 T = TypeVar("T")
-
-LEGACY_BAR_MINUTES = 15
-_warned_legacy_keys: set[str] = set()
 
 
 def as_float(value: Any, default: float = 0.0) -> float:
@@ -148,12 +140,10 @@ def as_symbol(value: Any, default: str = "") -> str:
 
 
 def tuning_section(config: Any, algorithm_id: str) -> dict[str, Any]:
-    """The saved tuning for an algorithm, from the section keyed by its id."""
+    """The saved tuning for an algorithm: its ``algorithms.<algorithm_id>`` section."""
     sections = getattr(config, "algorithm_configs", None)
-    if not isinstance(sections, dict):
-        return {}
-    section = sections.get(algorithm_id)
-    return section if isinstance(section, dict) and section else {}
+    section = sections.get(algorithm_id) if isinstance(sections, dict) else None
+    return section if isinstance(section, dict) else {}
 
 
 #: The config key holding an algorithm's nested plan. Not a tuning knob -- it is a structure,
@@ -166,15 +156,14 @@ def raw_plan(config: Any, algorithm_id: str, key: str = PLAN_KEY) -> dict[str, A
 
     Read off the config object rather than carried on a tuning dataclass, which is a flat set of
     scalars coerced by declared type -- a nested structure does not survive that path. Both
-    algorithms that configure a nested plan (Dippy DCA's monthly budgets, Options Spread's board)
+    algorithms that configure a nested plan (Dippy DCA's monthly budgets, Options Maxxing's board)
     need it for the same reason, which is why it lives here rather than twice in their configs.
 
     Unsanitized because two callers want different things from it: sanitizing for the universe
     here would make "which configured symbols are *not* tradable?" unanswerable. No plan
     configured means buy nothing, never a built-in fallback basket.
     """
-    sections = getattr(config, "algorithm_configs", {}) or {}
-    plan = (sections.get(algorithm_id) or {}).get(key)
+    plan = tuning_section(config, algorithm_id).get(key)
     return plan if isinstance(plan, dict) else {}
 
 
@@ -221,121 +210,15 @@ def load_tuning(cls: type[T], raw: Mapping[str, Any] | None) -> T:
     """Build a frozen tuning dataclass from a saved config section.
 
     Every field is read by name and coerced by its declared type; a field the section does not
-    mention keeps the dataclass default. Integer fields whose name ends ``_minutes`` go through
-    :func:`minutes_knob`, so a config still written in bar counts is converted rather than
-    ignored -- the field may declare a non-standard legacy name with
-    ``metadata={"legacy_key": ...}``.
-
-    ``legacy_key`` is honoured on **every** field, not only the unit-converting ones. Renaming a
-    knob otherwise reads as "the section does not mention it" and silently restores the default,
-    which is the worst shape a config migration can take: a tuned value disappears and the only
-    symptom is different behaviour. The new name always wins when both are present, so a config
-    written since the rename is never overridden by a stale key left beside it.
+    mention keeps the dataclass default.
     """
     section = raw if isinstance(raw, dict) else {}
     defaults = cls()
-    values: dict[str, Any] = {}
-
-    for field in dataclasses.fields(cls):
-        if not field.init:
-            continue
-        default = getattr(defaults, field.name)
-        coerce = _coercer_for(field)
-        if coerce is as_int and field.name.endswith("_minutes"):
-            values[field.name] = minutes_knob(
-                section, field.name, int(default), legacy_key=field.metadata.get("legacy_key")
-            )
-            continue
-        if coerce is as_int and field.name.endswith("_days") and field.metadata.get("legacy_minutes_key"):
-            values[field.name] = days_knob(
-                section, field.name, int(default),
-                legacy_minutes_key=str(field.metadata["legacy_minutes_key"]),
-                legacy_key=field.metadata.get("legacy_key"),
-                legacy_days_key=field.metadata.get("legacy_days_key"),
-            )
-            continue
-        raw_value = section.get(field.name)
-        if raw_value is None:
-            legacy_key = field.metadata.get("legacy_key")
-            if legacy_key:
-                raw_value = section.get(str(legacy_key))
-        values[field.name] = coerce(raw_value, default)
-
+    values = {
+        field.name: _coercer_for(field)(section.get(field.name), getattr(defaults, field.name))
+        for field in dataclasses.fields(cls)
+        if field.init
+    }
     return cls(**values)
 
 
-def days_knob(
-    raw: dict[str, Any],
-    key: str,
-    default: int,
-    *,
-    legacy_minutes_key: str,
-    legacy_key: str | None = None,
-    legacy_days_key: str | None = None,
-) -> int:
-    """Read a knob counted in *market days*, converting a config still written in minutes.
-
-    Horizons on this algorithm have been counted in bars on a 15-minute grid, then in market
-    minutes, then in days under a longer name, and now in days under a short one. Only days are
-    legible -- every minute value in a saved config is an exact multiple of 390 that each reader
-    has to divide back out -- so the older spellings are migrated rather than supported, newest
-    winning wherever more than one is present.
-
-    Rounds to the nearest whole day. A minute value that is not a whole number of sessions never
-    described anything the daily-bar score could resolve anyway.
-    """
-    if not isinstance(raw, dict):
-        return default
-    for candidate in (key, legacy_days_key):
-        if candidate and candidate in raw:
-            try:
-                return int(raw[candidate])
-            except (TypeError, ValueError):
-                return default
-    if legacy_minutes_key not in raw and (not legacy_key or legacy_key not in raw):
-        return default
-    minutes = minutes_knob(raw, legacy_minutes_key, default * TRADING_MINUTES_PER_DAY, legacy_key=legacy_key)
-    days = max(round(minutes / TRADING_MINUTES_PER_DAY), 1)
-    if legacy_minutes_key not in _warned_legacy_keys:
-        _warned_legacy_keys.add(legacy_minutes_key)
-        logger.info(
-            "Config knob %s is counted in minutes; reading it as %s=%s (%s minutes / %s). "
-            "Save the algorithm from the dashboard to store it in days.",
-            legacy_minutes_key, key, days, minutes, TRADING_MINUTES_PER_DAY,
-        )
-    return days
-
-
-def minutes_knob(raw: dict[str, Any], key: str, default: int, *, legacy_key: str | None = None) -> int:
-    """Read a minute-valued knob, converting a config still written in bar counts.
-
-    Horizons used to be counted in bars on an assumed 15-minute grid. Dashboard tuning
-    lives in config files that may still have legacy bar keys, which are converted to minutes.
-    """
-    if not isinstance(raw, dict):
-        return default
-    if key in raw:
-        try:
-            return int(raw[key])
-        except (TypeError, ValueError):
-            return default
-    legacy_key = legacy_key or key.replace("_minutes", "_bars")
-    if legacy_key not in raw:
-        return default
-    try:
-        bars = int(raw[legacy_key])
-    except (TypeError, ValueError):
-        return default
-    try:
-        grid = int(raw.get("intraday_bar_minutes", LEGACY_BAR_MINUTES)) or LEGACY_BAR_MINUTES
-    except (TypeError, ValueError):
-        grid = LEGACY_BAR_MINUTES
-    minutes = bars * grid
-    if legacy_key not in _warned_legacy_keys:
-        _warned_legacy_keys.add(legacy_key)
-        logger.info(
-            "Config knob %s is counted in bars; reading it as %s=%s (%s bars x %sm). "
-            "Save the algorithm from the dashboard to store it in minutes.",
-            legacy_key, key, minutes, bars, grid,
-        )
-    return minutes

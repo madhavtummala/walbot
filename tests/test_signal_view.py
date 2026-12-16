@@ -90,8 +90,8 @@ def test_every_algorithm_renders_a_summary_the_deck_can_map_over() -> None:
     from src.core.config import Config
 
     plan = {"plan": {"buy": {"items": [{"symbol": "SPY", "amount": 100.0}]}, "sell": {"items": []}}}
-    config = Config(algorithm_configs={"dca": plan, "dippy_dca": plan})
-    ids = sorted(ALGORITHMS.names())
+    config = Config(algorithm_configs={"dippy_dca": plan})
+    ids = ALGORITHMS.names()
 
     for algorithm_id in ids:
         algorithm = get_algorithm_class(algorithm_id).from_config(config)

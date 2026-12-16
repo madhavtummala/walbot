@@ -141,7 +141,7 @@ EXPLAINERS: dict[str, dict[str, Any]] = {
             "defensive_max_positions": {"what": "How many defensive names to hold in risk-off.", "effect": "One is a pure cash-equivalent stance; two or more splits risk-off across, say, bills and gold."},
         },
     },
-    "options_spread": {
+    "options_maxxing": {
         "headline": (
             "Buys calls on trending symbols at a pullback limit and sells into the rebound. Every price is a limit, never a market order."
         ),
@@ -211,6 +211,7 @@ EXPLAINERS: dict[str, dict[str, Any]] = {
             "level_lookback_days": {"what": "Sessions the dip and run quantiles are learned from.", "effect": "Longer averages more sessions, so one violent stretch cannot set the level. Shorter tracks the current regime and can read a tail back out as a forecast."},
             "min_trend_strength": {"what": "Smallest trend strength a candidate must carry, in the symbol's own sigma.", "effect": "Higher demands a stronger trend and arms fewer symbols. Lower admits weaker ones; at 0 anything trending at all becomes a candidate."},
             "min_bear_trend_strength": {"what": "The same threshold on the short side, as a positive number: a put needs strength at or below its negative.", "effect": "This and min_trend_strength bound the neutral band: a symbol scoring between them proposes no direction and arms nothing. Higher widens that band and shorts less. Deeper than the long side by default, since a bear reading fights positive drift and put skew prices the same move richer."},
+            "rally_top_n": {"what": "A call may only open on a symbol Rally Rotation ranks in its top N among the call board, by Rally Rotation's own score and gates. 0 turns this off.", "effect": "Lower trades only the clearest leaders, and less often; higher admits names further down the ranking. Entry only: a held position keeps its own exit, and puts are never gated by it."},
             "min_dte": {"what": "Nearest expiry to trade, in days.", "effect": "Higher buys more time and less daily decay, for more premium. Lower is cheaper and decays faster; under a week theta outweighs direction."},
             "min_open_interest": {"what": "Open interest floor on the chosen contract.", "effect": "Higher restricts to contracts with a counterparty waiting; lower admits thin ones a resting order may never trade against."},
             "max_spread_pct": {"what": "Ceiling on the quoted spread, as a fraction of the mid.", "effect": "Lower refuses wide markets, where the midpoint every estimate is built on is a guess. Higher admits them and pays that width on exit."},

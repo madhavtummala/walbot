@@ -1,21 +1,21 @@
-"""Walk Options Spread forward through real history by calling the *actual* ``plan()``.
+"""Walk Options Maxxing forward through real history by calling the *actual* ``plan()``.
 
-``options_spread_contract_backtest.py`` re-implements pieces of the lifecycle -- a static or
+``options_maxxing_contract_backtest.py`` re-implements pieces of the lifecycle -- a static or
 ratcheted fill check, a hand-rolled target/deadline resolver -- against levels computed by calling
 the real
-``conditional_levels``/``choose_band``, but never through ``OptionsSpreadAlgorithm.plan()`` itself.
+``conditional_levels``/``choose_band``, but never through ``OptionsMaxxingAlgorithm.plan()`` itself.
 That leaves two things no re-implementation can get right: whether a held position correctly
 blocks a new entry into the same symbol (this algorithm holds *one* contract at a time), and
 whether the entry and exit ratchets, band prediction, and gates all agree with each other the way
 they do in production, because they are one function there and several approximations here.
 
-This tool removes the approximation. It drives ``OptionsSpreadAlgorithm.plan()`` at the same 5-minute
+This tool removes the approximation. It drives ``OptionsMaxxingAlgorithm.plan()`` at the same 5-minute
 cadence the live cron uses, across real Sep-18 2026 option history, with:
 
 * a synthetic option chain per tick, priced off the contract's own real close (bid/ask collapsed
   to that price -- no historical spread exists to read), delta from Black-Scholes on the
   underlying's realised vol, IV backed out of the contract's own real price for the rest of the
-  greeks -- the same proxy ``options_spread_contract_backtest.py`` already uses, just re-derived
+  greeks -- the same proxy ``options_maxxing_contract_backtest.py`` already uses, just re-derived
   every tick instead of once at 10:00;
 * real option and underlying bars for the band and the ratchets, at the resolution the algorithm
   itself asks for;
@@ -31,7 +31,7 @@ gates, band prediction, both ratchets, one-contract-per-symbol state -- is the r
 
 Run (needs the same cache ``tools/_optcache/fetch.py`` + ``fetch_options.py`` build):
 
-    STATE_DUCKDB_PATH=data/walbot.duckdb python -m tools.options_spread_walk_forward
+    STATE_DUCKDB_PATH=data/walbot.duckdb python -m tools.options_maxxing_walk_forward
 """
 
 from __future__ import annotations
@@ -45,11 +45,11 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from src.algorithms.options_spread.algorithm import OptionsSpreadAlgorithm
+from src.algorithms.options_maxxing.algorithm import OptionsMaxxingAlgorithm
 from src.core.interfaces import AlgorithmContext
 from src.core.options import CALL, PUT, OptionContract, osi_symbol, parse_osi
 
-from .options_spread_contract_backtest import (
+from .options_maxxing_contract_backtest import (
     EXPIRY,
     SYMBOLS,
     _bs_delta,
@@ -64,7 +64,7 @@ from .options_spread_contract_backtest import (
 
 logger = logging.getLogger("optflip_walk_forward")
 
-#: Every 5 minutes from the first fire to the close, matching ``OptionsSpreadAlgorithm.cron``.
+#: Every 5 minutes from the first fire to the close, matching ``OptionsMaxxingAlgorithm.cron``.
 TICKS = list(range(10 * 60, 16 * 60 + 1, 5))
 
 
@@ -213,7 +213,7 @@ def _bar_at(strikes: dict[float, dict[str, Any]], strike: float, day: date, minu
 #: (label/ok/value/limit/blocking), the estimate (band prediction, direction, greeks-priced
 #: profit), the desired orders, and what was held coming in. This is the actual output of the
 #: production ``plan()`` call, not a re-derivation -- kept in memory and handed to the caller
-#: (``options_spread_day_narrative.py`` reads it directly) rather than round-tripped through a
+#: (``options_maxxing_day_narrative.py`` reads it directly) rather than round-tripped through a
 #: database: nothing here needs a fact from a run that already finished, and duckdb persistence
 #: was cut once that stopped being true -- see the day-narrative tool for the reader this fed.
 def _order_to_dict(order) -> dict[str, Any]:
@@ -249,9 +249,9 @@ def _order_underlying(order: Any) -> str:
 
 def walk_forward(
     symbol: str, config: Any, *, option_type: str = CALL, budget: float = 5000.0,
-    start: date | None = None, end: date | None = None,
+    start: date | None = None, end: date | None = None, rally_symbols: list[str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[dict[str, Any]]]:
-    """Replay ``OptionsSpreadAlgorithm.plan()`` itself, tick by tick, one contract at a time.
+    """Replay ``OptionsMaxxingAlgorithm.plan()`` itself, tick by tick, one contract at a time.
 
     ``option_type`` selects which cached side to replay and which bucket of the budget board to
     fund. The board is patched rather than read from the live config for the same reason
@@ -265,7 +265,7 @@ def walk_forward(
     The order resting at tick T was priced off what was known at T; whether the market reached
     it is only knowable from the bar spanning T to T+5, i.e. the *next* tick's bar.
     """
-    algorithm = OptionsSpreadAlgorithm(config)
+    algorithm = OptionsMaxxingAlgorithm(config)
     # ``_symbols()`` resolves the universe from the *real* account's configured symbol list
     # first, independent of what bars this harness fed in -- a symbol this backtest wants to
     # replay but the live account never configured (or a stale universe) would otherwise never
@@ -274,18 +274,23 @@ def walk_forward(
     # calling ``plan()`` in a loop is to answer "what would production do for this symbol",
     # not to replay the live account's other, unrelated deployments.
     symbols_patch = mock.patch.object(
-        # One argument now: ``_symbols`` became an instance method reading the board when the
-        # separate ``symbols`` knob was retired. The old two-argument static signature made this
-        # harness raise on every run.
-        OptionsSpreadAlgorithm, "_symbols", lambda self, config: [symbol]
+        # ``_symbols`` is an instance method reading the board.
+        OptionsMaxxingAlgorithm, "_symbols", lambda self, config: [symbol]
     )
+    # With the rally gate on, the call board is also the universe the ranking is drawn from, so
+    # every rally symbol is listed -- unfunded, so only ``symbol`` can ever open -- and every
+    # one of them needs daily bars in the context, or the cross-section is a universe of one.
+    rally_symbols = [s.upper() for s in (rally_symbols or [])]
+    listed = list(dict.fromkeys([symbol, *rally_symbols])) if option_type == CALL else [symbol]
     board = {
-        side: ({"amount": budget, "items": [{"symbol": symbol, "amount": budget}]}
+        side: ({"amount": budget, "items": [
+                   {"symbol": s, "amount": budget if s == symbol else 0.0} for s in listed]}
                if side == option_type else {"amount": 0.0, "items": []})
         for side in (CALL, PUT)
     }
+    universe_daily = {s: _load_daily(s) for s in listed if s != symbol}
     board_patch = mock.patch.object(
-        OptionsSpreadAlgorithm, "budget_plan", lambda self, config: board
+        OptionsMaxxingAlgorithm, "budget_plan", lambda self, config: board
     )
     daily = _load_daily(symbol)
     intraday = _load_intraday(symbol)
@@ -322,7 +327,7 @@ def walk_forward(
     try:
         return _walk_days(
             symbol, algorithm, config, sessions, sf, daily, strikes,
-            option_type=option_type,
+            option_type=option_type, universe_daily=universe_daily,
         )
     finally:
         board_patch.stop()
@@ -330,9 +335,9 @@ def walk_forward(
 
 
 def _walk_days(
-    symbol: str, algorithm: OptionsSpreadAlgorithm, config: Any, sessions: list[date],
+    symbol: str, algorithm: OptionsMaxxingAlgorithm, config: Any, sessions: list[date],
     sf: pd.DataFrame, daily: pd.DataFrame, strikes: dict[float, dict[str, Any]],
-    option_type: str = CALL,
+    option_type: str = CALL, universe_daily: dict[str, pd.DataFrame] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[dict[str, Any]]]:
     state: dict[str, Any] = {}
     positions: dict[str, int] = {}
@@ -429,7 +434,13 @@ def _walk_days(
 
             context = AlgorithmContext(
                 config=config,
-                daily_bars_by_symbol={symbol: daily_through},
+                daily_bars_by_symbol={
+                    # The other rally symbols up to yesterday's close: the ranking only reads
+                    # completed sessions, and nothing here may see a bar from the future.
+                    **{s: frame[pd.to_datetime(frame["timestamp"], utc=True).dt.date < day]
+                       for s, frame in (universe_daily or {}).items()},
+                    symbol: daily_through,
+                },
                 intraday_bars_by_symbol={symbol: intraday_seen},
                 positions=dict(positions),
                 latest_prices=latest_prices,
@@ -583,23 +594,66 @@ def report(symbol: str, log: pd.DataFrame, daily: pd.DataFrame) -> None:
 def main() -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Walk Options Spread forward through real history")
+    parser = argparse.ArgumentParser(description="Walk Options Maxxing forward through real history")
     parser.add_argument("--symbols", nargs="+", default=SYMBOLS)
     parser.add_argument("--type", dest="option_type", choices=[CALL, PUT], default=CALL)
     parser.add_argument("--budget", type=float, default=5000.0)
     parser.add_argument("--start", type=date.fromisoformat, default=None)
     parser.add_argument("--end", type=date.fromisoformat, default=None)
+    parser.add_argument("--expiry", type=date.fromisoformat, default=None,
+                        help="The cached expiry, when it is not the module default. Must match the cache.")
+    parser.add_argument("--rally-top-n", type=int, default=None,
+                        help="Override rally_top_n: only open a call while the symbol ranks in this top N.")
+    parser.add_argument("--rally-symbols", nargs="*", default=[],
+                        help="The call board the ranking is drawn from (each needs a cached _daily.csv).")
+    parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE",
+                        help="Override one Options Maxxing tuning knob for this run, e.g. min_profit_per_contract=5.")
+    parser.add_argument("--quiet", action="store_true", help="Summary lines only, no day-by-day table.")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.WARNING)
+    from dataclasses import replace as _replace
     from src.core.config import get_config
+    from . import options_maxxing_contract_backtest as contract_backtest
+
+    if args.expiry is not None:
+        # Both modules price off the pinned expiry, and each holds its own binding of it.
+        contract_backtest.EXPIRY = args.expiry
+        globals()["EXPIRY"] = args.expiry
+
     config = get_config()
+    overrides: dict[str, Any] = {}
+    for item in args.overrides:
+        key, _, value = item.partition("=")
+        overrides[key.strip()] = float(value)
+    if args.rally_top_n is not None:
+        overrides["rally_top_n"] = int(args.rally_top_n)
+    if overrides:
+        sections = dict(config.algorithm_configs or {})
+        sections["options_maxxing"] = {**(sections.get("options_maxxing") or {}), **overrides}
+        config = _replace(config, algorithm_configs=sections)
+
+    summary = []
     for symbol in args.symbols:
         log, daily, _ticks = walk_forward(
             symbol, config, option_type=args.option_type, budget=args.budget,
-            start=args.start, end=args.end,
+            start=args.start, end=args.end, rally_symbols=args.rally_symbols,
         )
-        report(symbol, log, daily)
+        if args.quiet:
+            exits = log[log["event"].isin(["FILL_TARGET", "FILL_STOP"])] if not log.empty else log
+            opened = int((log["event"] == "FILL_ENTRY").sum()) if not log.empty else 0
+            summary.append({
+                "symbol": symbol, "sessions": len(daily), "entries": opened, "exits": len(exits),
+                "wins": int((exits["ret"] > 0).sum()) if len(exits) else 0,
+                "mean_ret": float(exits["ret"].mean()) if len(exits) else float("nan"),
+                "sum_ret": float(exits["ret"].sum()) if len(exits) else 0.0,
+                "open_at_end": int((log["event"] == "MARK_OPEN").sum()) if not log.empty else 0,
+                "rally_blocked_days": int(daily["first_blocked_by"].fillna("").str.startswith("Rally pick").sum()) if len(daily) else 0,
+            })
+        else:
+            report(symbol, log, daily)
+    if summary:
+        print(pd.DataFrame(summary).to_string(index=False))
     return 0
 
 

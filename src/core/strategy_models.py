@@ -21,7 +21,7 @@ from src.data.signals.social import compute_social_trend_score
 STRATEGY_LABELS = {
     "dippy_dca": "Dippy DCA",
     "rally_rotation": "Rally Rotation",
-    "options_spread": "Options Spread",
+    "options_maxxing": "Options Maxxing",
 }
 
 

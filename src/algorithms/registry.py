@@ -20,7 +20,7 @@ ALGORITHMS: Registry[BaseAlgorithm] = Registry(
     {
         "dippy_dca": "src.algorithms.dippy_dca.algorithm:DippyDCAAlgorithm",
         "rally_rotation": "src.algorithms.rally_rotation.algorithm:RallyRotationAlgorithm",
-        "options_spread": "src.algorithms.options_spread.algorithm:OptionsSpreadAlgorithm",
+        "options_maxxing": "src.algorithms.options_maxxing.algorithm:OptionsMaxxingAlgorithm",
     },
 )
 

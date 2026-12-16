@@ -1,4 +1,4 @@
-"""Options Spread: buy a predicted intraday low, sell into strength, let the exchange hold the stop.
+"""Options Maxxing: buy a predicted intraday low, sell into strength, let the exchange hold the stop.
 
 The strategy in one paragraph. Read a multi-day trend per symbol and require this morning's
 pre-market to confirm it -- if it does not, that symbol does not trade today. Pick the nearest
@@ -50,13 +50,14 @@ from ..base import BaseAlgorithm
 from ..rally_rotation.memory import market_day, sessions_since
 from ..reconcile import ORDER_IDS_KEY, reconcile_orders
 from ...common.config_utils import raw_plan
-from .config import BUCKETS, MAX_ITEM_AMOUNT, OptionsSpreadConfig, sanitize_plan, symbol_budget
+from .config import BUCKETS, MAX_ITEM_AMOUNT, OptionsMaxxingConfig, sanitize_plan, symbol_budget
 from .contracts import affordable_contracts, fill_missing_deltas, select_contract
 from .candidates import scoring_parameters, trend_strength
 from .indicators import average_true_range, quote_age_seconds
 from .levels import conditional_levels
 from .option_band import choose_band, prepare_option_bars
 from .pricing import expected_profit, max_debit, scenarios
+from .rally import rally_ranks, rally_settings as rally_settings_for, required_daily_bars as rally_daily_bars
 from .regime import regime as regime_gates
 from .excursion import option_price_for, session_fraction_remaining
 from .lifecycle import BIDDING, HELD, plan_symbol
@@ -71,11 +72,11 @@ REGULAR_OPEN = time(9, 30)
 REGULAR_CLOSE = time(16, 0)
 
 
-class OptionsSpreadAlgorithm(BaseAlgorithm):
+class OptionsMaxxingAlgorithm(BaseAlgorithm):
     """One option contract per symbol, bought at a predicted low and bracketed at the exchange."""
 
-    algorithm_id = "options_spread"
-    tuning_class = OptionsSpreadConfig
+    algorithm_id = "options_maxxing"
+    tuning_class = OptionsMaxxingConfig
 
     #: Per-symbol dollar budgets are a nested structure rather than a list of scalars, so the
     #: Tune screen renders them through the same bubble board Dippy DCA uses. The buckets differ
@@ -98,7 +99,7 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
     #: every bid at the mark would report an edge that came entirely from the simulation.
     backtestable = False
     not_backtestable_reason = (
-        "Options Spread works by leaving orders resting at the broker -- a limit waiting for a "
+        "Options Maxxing works by leaving orders resting at the broker -- a limit waiting for a "
         "price, and a stop the exchange watches between runs. The backtester fills at the mark "
         "and keeps no resting orders, so it cannot represent either. Simulating it would report "
         "an edge that came from the simulation rather than the strategy."
@@ -124,8 +125,16 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
     def config_fingerprint(self, config: Any) -> dict[str, Any]:
         """The board sizes every position, so editing an amount changes what this algorithm
         would do -- and a cached signal view computed under the old amounts must not be served
-        for the new ones."""
-        return {**super().config_fingerprint(config), "plan": self.budget_plan(config)}
+        for the new ones. With the rally gate on, Rally Rotation's tuning decides entries too."""
+        fingerprint = {**super().config_fingerprint(config), "plan": self.budget_plan(config)}
+        if int(self.tuning(config).rally_top_n or 0) > 0:
+            fingerprint["rally"] = repr(rally_settings_for(config, self._call_symbols(config)))
+        return fingerprint
+
+    def _call_symbols(self, config: Any) -> list[str]:
+        """The call board's symbols, funded or not: the universe the rally gate ranks."""
+        items = (self.budget_plan(config).get(CALL) or {}).get("items") or []
+        return [str(item.get("symbol", "")).upper() for item in items if item.get("symbol")]
 
     def _symbols(self, config: Any) -> list[str]:
         """Every symbol the board funds, in either direction.
@@ -145,9 +154,13 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
 
     def requirements(self, config: Any, current_positions: dict[str, int]) -> AlgorithmRequirements:
         cfg = self.tuning(config)
+        daily_bars = cfg.required_daily_bars
+        if int(cfg.rally_top_n or 0) > 0:
+            # Rally Rotation's score reads a 126-day return and a 100-day average.
+            daily_bars = max(daily_bars, rally_daily_bars(config, self._call_symbols(config)))
         return AlgorithmRequirements(
             price_symbols=self._symbols(config),
-            daily_lookback_days=cfg.required_daily_bars,
+            daily_lookback_days=daily_bars,
             daily_ma_days=cfg.regime_slow_ma_days,
             intraday_lookback_minutes=cfg.required_intraday_minutes,
             preferred_bar_minutes=cfg.intraday_bar_minutes,
@@ -171,8 +184,14 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
         # Resolved once for the whole run rather than per symbol: it is one read of the config
         # document, and every symbol must be sized against the same board.
         plan_board = self.budget_plan(context.config)
-        # No ranking, and nothing shared between symbols. Each is scored from its own bars
-        # inside ``_plan_one``, so adding or removing a name cannot change what the others do.
+        # Each symbol is scored from its own bars inside ``_plan_one``. The one exception is the
+        # rally gate, when on: a cross-section by definition, so adding a name to the call board
+        # can change another name's rank -- computed once here so every symbol sees the same one.
+        rally = (
+            rally_ranks(context.config, context.daily_bars_by_symbol,
+                        self._call_symbols(context.config), session["market_day"])
+            if int(cfg.rally_top_n or 0) > 0 else None
+        )
         symbols = sorted({*universe, *held}) if universe else sorted(held)
         orders, signals, memory = [], {}, {}
         for symbol in symbols:
@@ -182,6 +201,7 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
                 held_contract=held.get(symbol, ""),
                 held_quantity=held_counts.get(symbol, 0),
                 plan_board=plan_board,
+                rally=rally,
             )
             orders.extend(outcome.orders)
             signals[symbol] = _signal(outcome)
@@ -200,7 +220,8 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
             },
         )
 
-    def _plan_one(self, symbol, context, cfg, session, *, memory, held_contract, held_quantity=0, plan_board=None):
+    def _plan_one(self, symbol, context, cfg, session, *, memory, held_contract, held_quantity=0, plan_board=None,
+                  rally=None):
         """One symbol, start to finish: direction, contract, budget, orders."""
         daily = context.daily_bars_by_symbol.get(symbol)
         intraday = context.intraday_bars_by_symbol.get(symbol)
@@ -297,6 +318,25 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
             ),
             blocking=not trending,
         )] + checks
+
+        # ── the rally gate: is this one of the names Rally Rotation would be holding? ─────
+        rally_ok = True
+        if rally is not None and side == CALL:
+            top_n = int(cfg.rally_top_n)
+            row = rally.get(symbol) or {"rank": 0, "score": 0.0, "reason": "not on the call board"}
+            rank = int(row.get("rank") or 0)
+            rally_ok = 0 < rank <= top_n
+            ranked = sum(1 for other in rally.values() if int(other.get("rank") or 0) > 0)
+            checks = checks + [Check(
+                label="Rally pick",
+                ok=rally_ok,
+                value=(
+                    f"#{rank} of {ranked} eligible, score {float(row.get('score', 0.0)):+.2f}"
+                    if rank else f"not eligible — {row.get('reason') or 'no score'}"
+                ),
+                limit=f"top {top_n} of the call board by Rally Rotation's score and gates",
+                blocking=not rally_ok,
+            )]
         atr = float(regime.get("atr", 0.0) or 0.0)
 
         vol_ok, vol_check, annual_vol = _volatility_gate(daily, cfg)
@@ -409,9 +449,9 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
                 )]
                 contracts = 0
 
-        if not (eligible and vol_ok and levels_ok and trending):
+        if not (eligible and vol_ok and levels_ok and trending and rally_ok):
             contracts = 0
-        direction = side if (eligible and vol_ok and levels_ok and trending and contracts > 0) else ""
+        direction = side if (eligible and vol_ok and levels_ok and trending and rally_ok and contracts > 0) else ""
 
         # ── option band: the contract's own history, for intra-day prediction ──────────
         # Gates and the entry *level* stay on the underlying -- ``levels["entry"]`` is what
@@ -419,7 +459,7 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
         # comes from here when the contract has spoken for itself: the band's own entry, in
         # dollars, feeds ``plan_symbol`` as ``entry_premium`` below, the same input the held
         # branch already trusts on the sell side. Measured on real Sep-18 option history
-        # (``tools/options_spread_contract_backtest.py --band``), the option band's sell logic beat
+        # (``tools/options_maxxing_contract_backtest.py --band``), the option band's sell logic beat
         # the static delta translation +5.8pp mean return on the same 21 fills -- the entry side
         # gets the same treatment now rather than staying on the cruder translation alone. An
         # absurd band (thin-sample artifact) falls back to the translation automatically, inside
@@ -540,7 +580,7 @@ class OptionsSpreadAlgorithm(BaseAlgorithm):
         return signal_view(plan)
 
 
-def _session_facts(now: datetime, cfg: OptionsSpreadConfig) -> dict[str, Any]:
+def _session_facts(now: datetime, cfg: OptionsMaxxingConfig) -> dict[str, Any]:
     """The run's market-time facts, so nothing downstream needs a clock."""
     moment = now.astimezone(MARKET_TZ) if now.tzinfo else now.replace(tzinfo=MARKET_TZ)
     today = moment.date()
@@ -613,11 +653,11 @@ def _held_contracts(positions: dict[str, Any]) -> dict[str, str]:
         try:
             held[parse_osi(symbol)["underlying"]] = str(symbol).upper()
         except ValueError:
-            logger.warning("Options Spread ignoring unparseable position symbol %r", symbol)
+            logger.warning("Options Maxxing ignoring unparseable position symbol %r", symbol)
     return held
 
 
-def _volatility_gate(daily: pd.DataFrame, cfg: OptionsSpreadConfig) -> tuple[bool, Check, float]:
+def _volatility_gate(daily: pd.DataFrame, cfg: OptionsMaxxingConfig) -> tuple[bool, Check, float]:
     """This strategy needs movement, and not too much of it.
 
     Below the floor there is no excursion to predict and the premium is pure theta. Above the
@@ -650,7 +690,7 @@ def _premarket(context: AlgorithmContext, symbol: str) -> dict[str, Any] | None:
     try:
         return reader(symbol)
     except Exception as exc:
-        logger.warning("Options Spread could not read pre-market for %s: %s", symbol, exc)
+        logger.warning("Options Maxxing could not read pre-market for %s: %s", symbol, exc)
         return None
 
 
@@ -667,7 +707,7 @@ def _pick_contract(context, symbol, direction, session, cfg, spot=0.0, annual_vo
     try:
         chain = reader(symbol, option_type=direction, min_dte=cfg.min_dte, max_dte=cfg.max_dte)
     except Exception as exc:
-        logger.warning("Options Spread could not read the chain for %s: %s", symbol, exc)
+        logger.warning("Options Maxxing could not read the chain for %s: %s", symbol, exc)
         return None, None, [Check(
             label="Option chain available",
             ok=False, value=str(exc)[:80], limit="a chain the provider could return", blocking=True,
@@ -961,7 +1001,7 @@ def _option_band_for(
             raw = reader(str(osi).upper())
             option_bars = prepare_option_bars(raw) if raw is not None and not raw.empty else None
         except Exception as exc:  # noqa: BLE001 - band prediction must never break the plan
-            logger.warning("Options Spread could not read option history for %s: %s", osi, exc)
+            logger.warning("Options Maxxing could not read option history for %s: %s", osi, exc)
     if option_bars is not None and not option_bars.empty:
         option_bars["tmp_day"] = pd.to_datetime(option_bars["ts"]).dt.date
         session_open = mark
@@ -1028,7 +1068,7 @@ def _refresh_held(memory, held_contract, context, session, cfg) -> dict[str, Any
         memory["fill_price"] = mark
         memory.setdefault("filled_day", session["market_day"])
         logger.warning(
-            "Options Spread found %s held with no cost basis from the broker and no recorded "
+            "Options Maxxing found %s held with no cost basis from the broker and no recorded "
             "fill; anchoring the stop to the mark instead",
             held_contract,
         )
@@ -1055,12 +1095,12 @@ def _refresh_held(memory, held_contract, context, session, cfg) -> dict[str, Any
         memory["delta"] = current
         if previous and abs(current - previous) > 0.05:
             logger.info(
-                "Options Spread re-priced %s delta %.3f -> %.3f as the underlying moved",
+                "Options Maxxing re-priced %s delta %.3f -> %.3f as the underlying moved",
                 held_contract, previous, current,
             )
     elif not previous:
         logger.warning(
-            "Options Spread has no delta for %s and could not derive one; its exit target will "
+            "Options Maxxing has no delta for %s and could not derive one; its exit target will "
             "sit at the mark until the underlying can be priced",
             held_contract,
         )
