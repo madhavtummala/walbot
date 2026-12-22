@@ -28,6 +28,7 @@ from src.core.orders import (
     cash_after_open_buys,
     fund_planned_orders,
     plan_share_orders,
+    refit_after_refused_sales,
     resolve_target_shares,
     submit_planned_orders,
 )
@@ -222,7 +223,22 @@ def place_orders(
         policy=FUNDING_GREEDY if mode == MODE_INCREMENTAL else FUNDING_PRO_RATA,
     )
 
-    share_order_results = submit_planned_orders(brokerage, fundable)
+    # Sales first, so buys are only sent against proceeds the broker did not refuse.
+    buys = [order for order in fundable if order["action"] == "buy"]
+    share_order_results = submit_planned_orders(
+        brokerage, [order for order in fundable if order["action"] != "buy"]
+    )
+    refused_proceeds = sum(
+        float(order["trade_dollars"]) for order in share_order_results
+        if order.get("status") == "rejected" and not order.get("opens_short")
+    )
+    if buys and refused_proceeds > 0:
+        buys, dropped, funding = refit_after_refused_sales(
+            buys, refused_proceeds, funding,
+            min_trade_dollars=min_trade_dollars, supports_fractional_shares=fractional,
+        )
+        unfunded = unfunded + dropped
+    share_order_results.extend(submit_planned_orders(brokerage, buys))
     share_order_results.extend(
         {**order, "action": "skip", "quantity": 0, "status": "unfunded"} for order in unfunded
     )

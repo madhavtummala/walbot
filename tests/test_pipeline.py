@@ -253,3 +253,31 @@ def test_cash_already_promised_to_an_open_buy_is_not_spent_twice() -> None:
     _orders(_config(), brokerage)
 
     assert brokerage.submitted == [("AAA", "buy", 10.0)]
+
+
+@pytest.mark.parametrize("raises", [True, False])
+def test_a_refused_sgov_sale_shrinks_the_buy_instead_of_borrowing(raises) -> None:
+    """Schwab can refuse by raising, or by accepting the order and then rejecting it."""
+
+    class RefusesSales(FundingBrokerage):
+        def submit_order(self, request) -> dict[str, Any]:
+            if request.action == "sell":
+                if raises:
+                    raise RuntimeError("halted")
+                return {"order_id": "9", "status": "rejected"}
+            return super().submit_order(request)
+
+    brokerage = RefusesSales(
+        buying_power=20_000.0,
+        cash=1_000.0,
+        equity=10_000.0,
+        cash_equivalents={"SGOV": {"shares": 90.0, "price": 100.0, "value": 9_000.0}},
+    )
+
+    outcome = _orders(_config(), brokerage)
+
+    (symbol, side, quantity), = brokerage.submitted
+    assert (symbol, side) == ("AAA", "buy")
+    assert 0 < quantity * 100.0 <= 1_000.0
+    assert [row["symbol"] for row in outcome["rejected"]] == ["SGOV"]
+    assert outcome["funding"]["reduced"] == ["AAA"]

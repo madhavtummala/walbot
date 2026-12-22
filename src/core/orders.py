@@ -234,7 +234,7 @@ def _round_up_shares(raw_shares: float, supports_fractional_shares: bool = False
     return float(ceil(raw_shares))
 
 
-def _liquidation_legs(
+def liquidation_legs(
     shortfall: float,
     cash_equivalents: dict[str, dict[str, float]],
     planned_orders: list[dict[str, str | int | float]],
@@ -442,7 +442,7 @@ def fund_planned_orders(
 
     liquidation: list[dict[str, str | int | float]] = []
     if requested > budget + FUNDING_EPSILON and cash_equivalents:
-        liquidation = _liquidation_legs(
+        liquidation = liquidation_legs(
             requested - budget, cash_equivalents, planned_orders, supports_fractional_shares
         )
         for leg in liquidation:
@@ -485,6 +485,48 @@ def fund_planned_orders(
         "unfunded": [str(order["symbol"]) for order in unfunded],
     }
     return liquidation + priced_sells + funded, unfunded, report
+
+
+def refit_after_refused_sales(
+    buys: list[dict[str, Any]],
+    refused_proceeds: float,
+    funding: dict[str, Any],
+    *,
+    min_trade_dollars: float = 0.0,
+    supports_fractional_shares: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Shrink ``buys`` to what is left once some of the sales meant to pay for them were refused.
+
+    Sending them at their planned size would put the missing proceeds on margin. Returns
+    ``(fundable, unfunded, report)``, the report being ``funding`` brought up to date.
+    """
+    budget = float(funding["budget"]) - float(refused_proceeds)
+    if sum(float(order["trade_dollars"]) for order in buys) <= budget + FUNDING_EPSILON:
+        return buys, [], {**funding, "budget": budget}
+
+    logger.warning("Sales worth $%.2f were refused; refitting buys to $%.2f", refused_proceeds, budget)
+    originally = {str(order["symbol"]): order["requested_quantity"] for order in buys}
+    funded, unfunded = _fit_buys_to_budget(
+        buys, max(budget, 0.0), funding["policy"], min_trade_dollars, supports_fractional_shares
+    )
+    for order in funded + unfunded:
+        order["requested_quantity"] = originally[str(order["symbol"])]
+    notional = sum(float(order["trade_dollars"]) for order in funded)
+    return funded, unfunded, {
+        **funding,
+        "budget": budget,
+        "funded_notional": notional,
+        "shortfall": max(float(funding["requested_notional"]) - notional, 0.0),
+        "reduced": [
+            str(order["symbol"]) for order in funded
+            if float(order["quantity"]) < float(order["requested_quantity"]) - SHARE_EPSILON
+        ],
+        "unfunded": list(funding["unfunded"]) + [str(order["symbol"]) for order in unfunded],
+    }
+
+
+#: Statuses a broker can hand back from a submission that did not raise but is already dead.
+_REFUSED_STATUSES = frozenset({"rejected", "canceled", "cancelled", "expired"})
 
 
 def _order_quantity(quantity: Any) -> float | int:
@@ -541,6 +583,11 @@ def submit_planned_orders(
                     extra={"latest_price": float(desired_order.get("latest_price") or 0.0)},
                 )
             )
+            # Schwab accepts an order and can reject it a moment later, so a clean return is
+            # not enough: a refused sale counted as sent would leave its proceeds spent.
+            refusal = str(result.get("status") or "").lower()
+            if refusal in _REFUSED_STATUSES:
+                raise RuntimeError(f"broker reported the order {refusal}")
         except Exception as exc:
             # One rejected leg (shares held for an open order, buying power, a halt) must not
             # abandon the rest of the batch, which would leave the account half-rebalanced.

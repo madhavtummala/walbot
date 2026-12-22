@@ -526,7 +526,8 @@ Every figure is current, ``realized_pl`` included. The answer is small -- each f
         **Options Maxxing** proposes an order book instead. The response carries no
         ``funding``/``diff``: read ``order_results`` (each entry ``submitted``/``replaced``/
         ``cancelled``/``unchanged``/``rejected``, with the order id and reason where relevant)
-        and ``working_orders`` (what is now actually resting).
+        and ``working_orders`` (what is now actually resting). An entry keyed ``<symbol>:funding``
+        is a cash-equivalent holding sold because cash alone could not cover a bid.
         """
         try:
             pending = claim(plan_token)
