@@ -114,6 +114,11 @@ There is no out-of-band trade approval. Review happens through the MCP flow inst
 `place_orders(plan_token)` only when satisfied. The plan itself never travels back — it is held
 server-side, so what executes is what was reviewed.
 
+## Exposing the Dashboard
+
+The dashboard and API have no login of their own, and can turn on live trading. Never expose them
+directly: put a reverse proxy with a password in front, and leave only `/schwab/callback` open.
+
 ## Schwab Authorization
 
 Schwab uses three-legged OAuth. The dashboard drives the whole consent flow, so no manual

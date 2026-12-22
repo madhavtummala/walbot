@@ -27,7 +27,7 @@ services:
 
     ports:
       # Loopback by default: nothing here authenticates, so it must not be reachable around
-      # the reverse proxy on the host's LAN address. See Caddyfile.sample.
+      # the reverse proxy on the host's LAN address.
       - "${WALBOT_BIND:-127.0.0.1}:${WALBOT_PORT:-9090}:8000"
       - "${WALBOT_BIND:-127.0.0.1}:${WALBOT_MCP_PORT:-9091}:8001"
 
