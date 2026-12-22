@@ -25,6 +25,7 @@ from src.core.orders import (
     FUNDING_GREEDY,
     FUNDING_PRO_RATA,
     SHARE_EPSILON,
+    cash_after_open_buys,
     fund_planned_orders,
     plan_share_orders,
     resolve_target_shares,
@@ -205,7 +206,12 @@ def place_orders(
 
     fundable, unfunded, funding = fund_planned_orders(
         planned_orders,
-        buying_power=snapshot.buying_power,
+        # Cash rules out margin; buying power still applies any hold the broker has on that cash.
+        # Open buys come off cash only, since the broker has already netted them from the other.
+        available_cash=min(
+            cash_after_open_buys(snapshot.cash, _open_orders(brokerage), latest_prices),
+            snapshot.buying_power,
+        ),
         reserve=snapshot.equity * max(0.0, min(1.0, float(getattr(config, "cash_buffer", 0.0) or 0.0))),
         # ``getattr`` rather than a direct call: ``Brokerage`` defines this, but this function
         # accepts anything with the order-placing surface, and a duck-typed book that only
@@ -255,6 +261,18 @@ def place_orders(
             for order in rejected
         ],
     }
+
+
+def _open_orders(brokerage: Brokerage) -> list[dict[str, Any]]:
+    """Orders still working, or none for a book that fills on submission and so holds none.
+
+    Any other failure propagates: buying without knowing what is already committed is how an
+    account ends up on margin.
+    """
+    try:
+        return brokerage.get_orders("WORKING")
+    except NotImplementedError:
+        return []
 
 
 def _resulting_positions(

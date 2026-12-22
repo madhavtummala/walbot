@@ -520,7 +520,7 @@ Every figure is current, ``realized_pl`` included. The answer is small -- each f
           ``unfunded`` lists legs no amount of shrinking could fund, ``rejected`` lists legs
           the broker itself refused; each row carries the reason.
 
-        ``funding`` explains how the batch was paid for -- buying power, the reserve held
+        ``funding`` explains how the batch was paid for -- available cash (never margin), the reserve held
         back, sale proceeds, and any cash-equivalent holdings liquidated to cover a shortfall.
 
         **Options Maxxing** proposes an order book instead. The response carries no

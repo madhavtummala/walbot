@@ -29,7 +29,7 @@ class RecordingBrokerage:
         self.submitted: list[tuple[str, str, float]] = []
 
     def get_account_state(self) -> dict[str, Any]:
-        return {"equity": self.equity, "cash": 0.0, "buying_power": self.equity}
+        return {"equity": self.equity, "cash": self.equity, "buying_power": self.equity}
 
     def get_positions(self) -> dict[str, float]:
         return dict(self.positions)
@@ -37,6 +37,9 @@ class RecordingBrokerage:
     def submit_order(self, request) -> dict[str, Any]:
         self.submitted.append((request.symbol, request.action, request.quantity))
         return {"order_id": f"order-{len(self.submitted)}"}
+
+    def get_orders(self, status: str = "WORKING", *, days: int | None = None) -> list[dict[str, Any]]:
+        return list(getattr(self, "open_orders", []))
 
     def validate_short_sale_feasibility(self, *a, **kw) -> dict[str, Any]:
         return {"shortable": True, "reason": "ok"}
@@ -138,13 +141,14 @@ class FundingBrokerage(RecordingBrokerage):
 
     supports_fractional_shares = True
 
-    def __init__(self, buying_power: float, cash_equivalents=None, **kwargs):
+    def __init__(self, buying_power: float, cash_equivalents=None, cash=None, **kwargs):
         super().__init__(**kwargs)
+        self.cash = buying_power if cash is None else cash
         self.buying_power = buying_power
         self._cash_equivalents = cash_equivalents or {}
 
     def get_account_state(self) -> dict[str, Any]:
-        return {"equity": self.equity, "cash": self.buying_power, "buying_power": self.buying_power}
+        return {"equity": self.equity, "cash": self.cash, "buying_power": self.buying_power}
 
     def get_cash_equivalents(self) -> dict[str, dict[str, float]]:
         return dict(self._cash_equivalents)
@@ -160,7 +164,7 @@ def test_place_orders_trims_a_batch_to_available_buying_power() -> None:
     assert brokerage.submitted == [("AAA", "buy", 25.0)]
     assert outcome["status"] == pipeline.STATUS_SUBMITTED_REDUCED
     assert outcome["funding"]["reduced"] == ["AAA"]
-    assert outcome["funding"]["buying_power"] == 2_500.0
+    assert outcome["funding"]["available_cash"] == 2_500.0
     assert outcome["rejected"] == []
 
 
@@ -212,3 +216,40 @@ def test_final_weights_reflect_what_was_submitted_not_what_was_planned() -> None
 
     # 25 shares at $100 against $10k equity is a quarter of the book, not the half targeted.
     assert outcome["final_weights"] == {"AAA": 0.25}
+
+
+def test_a_margin_account_sells_cash_equivalents_before_it_borrows() -> None:
+    """Buying power covers the buy only by borrowing, so SGOV has to pay instead."""
+    brokerage = FundingBrokerage(
+        buying_power=20_000.0,
+        cash=1_000.0,
+        equity=10_000.0,
+        cash_equivalents={"SGOV": {"shares": 90.0, "price": 100.0, "value": 9_000.0}},
+    )
+
+    outcome = _orders(_config(), brokerage)
+
+    (sold, side, quantity), bought = brokerage.submitted
+    assert (sold, side) == ("SGOV", "sell")
+    assert bought == ("AAA", "buy", 50.0)
+    assert 1_000.0 + quantity * 100.0 - 5_000.0 >= 0
+    assert outcome["funding"]["available_cash"] == 1_000.0
+
+
+def test_a_margin_account_with_nothing_to_sell_is_trimmed_to_cash() -> None:
+    brokerage = FundingBrokerage(buying_power=20_000.0, cash=1_000.0, equity=10_000.0)
+
+    _orders(_config(), brokerage)
+
+    assert brokerage.submitted == [("AAA", "buy", 10.0)]
+
+
+def test_cash_already_promised_to_an_open_buy_is_not_spent_twice() -> None:
+    brokerage = FundingBrokerage(buying_power=20_000.0, cash=5_000.0, equity=10_000.0)
+    brokerage.open_orders = [
+        {"order_id": "1", "symbol": "ZZZ", "action": "buy", "quantity": 40.0, "limit_price": 100.0}
+    ]
+
+    _orders(_config(), brokerage)
+
+    assert brokerage.submitted == [("AAA", "buy", 10.0)]

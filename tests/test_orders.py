@@ -282,7 +282,7 @@ def _sell(symbol: str, quantity: float, price: float, opens_short: bool = False)
 def test_funding_leaves_an_affordable_batch_alone() -> None:
     planned = [_buy("SPY", 10, 100.0), _buy("QQQ", 5, 200.0)]
 
-    fundable, unfunded, report = orders.fund_planned_orders(planned, buying_power=5_000.0)
+    fundable, unfunded, report = orders.fund_planned_orders(planned, available_cash=5_000.0)
 
     assert unfunded == []
     assert [order["quantity"] for order in fundable] == [10, 5]
@@ -294,7 +294,7 @@ def test_funding_counts_sale_proceeds_toward_the_buys() -> None:
     """Sells are planned first precisely so their proceeds pay for the buys."""
     planned = [_sell("GLD", 10, 100.0), _buy("SPY", 10, 100.0)]
 
-    fundable, unfunded, report = orders.fund_planned_orders(planned, buying_power=200.0)
+    fundable, unfunded, report = orders.fund_planned_orders(planned, available_cash=200.0)
 
     assert unfunded == []
     assert report["sale_proceeds"] == 1_000.0
@@ -305,7 +305,7 @@ def test_funding_ignores_short_sale_proceeds() -> None:
     """A short sale brings a margin requirement, not spendable cash."""
     planned = [_sell("GLD", 10, 100.0, opens_short=True), _buy("SPY", 10, 100.0)]
 
-    fundable, _, report = orders.fund_planned_orders(planned, buying_power=200.0)
+    fundable, _, report = orders.fund_planned_orders(planned, available_cash=200.0)
 
     assert report["sale_proceeds"] == 0.0
     # Only the $200 of buying power funds the buy, so it lands at 2 shares rather than 10.
@@ -313,11 +313,11 @@ def test_funding_ignores_short_sale_proceeds() -> None:
     assert buy["quantity"] == 2 and buy["funding_status"] == "reduced"
 
 
-def test_funding_reserve_is_held_back_from_buying_power() -> None:
+def test_funding_reserve_is_held_back_from_cash() -> None:
     planned = [_buy("SPY", 10, 100.0)]
 
     _, unfunded, report = orders.fund_planned_orders(
-        planned, buying_power=1_000.0, reserve=200.0, min_trade_dollars=1.0
+        planned, available_cash=1_000.0, reserve=200.0, min_trade_dollars=1.0
     )
 
     assert unfunded == []
@@ -338,7 +338,7 @@ def test_funding_shrinks_the_logged_rejections_to_fit() -> None:
 
     fundable, unfunded, report = orders.fund_planned_orders(
         planned,
-        buying_power=802.74 + 2_734.40 + 1_429.75,
+        available_cash=802.74 + 2_734.40 + 1_429.75,
         supports_fractional_shares=True,
         min_trade_dollars=1.0,
     )
@@ -357,7 +357,7 @@ def test_pro_rata_keeps_the_shape_of_the_intended_portfolio() -> None:
     planned = [_buy("AAA", 100, 10.0), _buy("BBB", 50, 10.0)]
 
     fundable, _, _ = orders.fund_planned_orders(
-        planned, buying_power=750.0, supports_fractional_shares=True, min_trade_dollars=1.0
+        planned, available_cash=750.0, supports_fractional_shares=True, min_trade_dollars=1.0
     )
 
     quantities = {order["symbol"]: order["quantity"] for order in fundable}
@@ -370,7 +370,7 @@ def test_greedy_fills_whole_legs_rather_than_shaving_all_of_them() -> None:
     planned = [_buy("AAA", 1, 300.0), _buy("BBB", 1, 300.0), _buy("CCC", 1, 300.0)]
 
     fundable, unfunded, _ = orders.fund_planned_orders(
-        planned, buying_power=620.0, policy=orders.FUNDING_GREEDY, min_trade_dollars=1.0
+        planned, available_cash=620.0, policy=orders.FUNDING_GREEDY, min_trade_dollars=1.0
     )
 
     assert [order["quantity"] for order in fundable] == [1, 1]
@@ -384,7 +384,7 @@ def test_funding_sells_cash_equivalents_to_cover_a_shortfall() -> None:
 
     fundable, unfunded, report = orders.fund_planned_orders(
         planned,
-        buying_power=200.0,
+        available_cash=200.0,
         cash_equivalents={"SGOV": {"shares": 100.0, "price": 100.0, "value": 10_000.0}},
         min_trade_dollars=1.0,
     )
@@ -405,7 +405,7 @@ def test_funding_never_liquidates_what_the_batch_already_trades() -> None:
 
     fundable, unfunded, report = orders.fund_planned_orders(
         planned,
-        buying_power=200.0,
+        available_cash=200.0,
         cash_equivalents={"SGOV": {"shares": 100.0, "price": 100.0, "value": 10_000.0}},
         min_trade_dollars=1.0,
     )
@@ -420,7 +420,7 @@ def test_funding_liquidates_only_what_it_is_short() -> None:
 
     _, _, report = orders.fund_planned_orders(
         planned,
-        buying_power=900.0,
+        available_cash=900.0,
         cash_equivalents={"SGOV": {"shares": 100.0, "price": 10.0, "value": 1_000.0}},
         min_trade_dollars=1.0,
     )
@@ -434,7 +434,7 @@ def test_funding_drops_a_leg_it_cannot_clear_the_minimum_for() -> None:
 
     # $40 of budget would buy 0.4 shares -- a real trade, but not one worth its costs.
     fundable, unfunded, report = orders.fund_planned_orders(
-        planned, buying_power=40.0, min_trade_dollars=50.0, supports_fractional_shares=True
+        planned, available_cash=40.0, min_trade_dollars=50.0, supports_fractional_shares=True
     )
 
     assert fundable == []
@@ -444,7 +444,7 @@ def test_funding_drops_a_leg_it_cannot_clear_the_minimum_for() -> None:
 
 
 def test_funding_an_empty_batch_is_a_no_op() -> None:
-    assert orders.fund_planned_orders([], buying_power=1_000.0) == ([], [], {})
+    assert orders.fund_planned_orders([], available_cash=1_000.0) == ([], [], {})
 
 
 def test_a_paper_only_algorithm_is_refused_on_a_live_non_alpaca_account() -> None:
@@ -502,3 +502,41 @@ def test_a_brokerage_that_does_not_answer_is_treated_as_live() -> None:
         def submit_order(self, request): return {}
 
     assert Undeclared().is_paper is False
+
+
+def test_a_margin_debit_is_covered_before_any_buy() -> None:
+    planned = [_buy("AAA", 10, 100.0)]
+    fundable, _, report = orders.fund_planned_orders(
+        planned,
+        available_cash=-500.0,
+        reserve=200.0,
+        cash_equivalents={"SGOV": {"shares": 100.0, "price": 100.0, "value": 10_000.0}},
+    )
+
+    # $1,000 of buys plus the $500 owed, with the reserve not stacked on top of the debt.
+    assert report["cash_equivalents_liquidated"] >= 1_500.0
+    assert report["cash_equivalents_liquidated"] < 1_700.0
+    assert fundable[-1]["quantity"] == 10
+
+
+@pytest.mark.parametrize("policy", [orders.FUNDING_GREEDY, orders.FUNDING_PRO_RATA])
+def test_a_margin_debit_with_nothing_to_sell_buys_nothing(policy) -> None:
+    fundable, unfunded, _ = orders.fund_planned_orders(
+        [_buy("AAA", 10, 100.0)], available_cash=-500.0, policy=policy
+    )
+
+    assert fundable == []
+    assert [row["symbol"] for row in unfunded] == ["AAA"]
+
+
+def test_open_buys_reserve_the_cash_their_unfilled_part_will_take() -> None:
+    working = [
+        {"symbol": "AAA", "action": "buy", "quantity": 10, "filled_quantity": 4, "limit_price": 50.0},
+        {"symbol": "OPT", "action": "buy", "quantity": 1, "limit_price": 2.0, "asset_type": "option"},
+        {"symbol": "BBB", "action": "buy", "quantity": 1, "limit_price": 0.0},
+        {"symbol": "CCC", "action": "sell", "quantity": 99, "limit_price": 50.0},
+    ]
+
+    assert orders.cash_after_open_buys(1_000.0, working, {"BBB": 100.0}) == 400.0
+    # With no price its cost is unbounded, so nothing is treated as spare.
+    assert orders.cash_after_open_buys(1_000.0, working) == 0.0

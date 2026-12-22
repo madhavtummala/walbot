@@ -195,9 +195,9 @@ class PortfolioSnapshot:
 
     positions: Dict[str, float] = field(default_factory=dict)
     equity: float = 0.0
-    #: Settled cash, and what the broker will actually let this account spend right now. The
-    #: two differ wherever margin does, which is why order funding reads ``buying_power`` and
-    #: never infers it from equity: sizing a portfolio and paying for it are different sums.
+    #: The account's own money (negative when it owes a margin debit), and what the broker would
+    #: let it spend. The second includes borrowing wherever margin is enabled, so order
+    #: funding is capped at ``cash`` and never spends ``buying_power`` alone.
     cash: float = 0.0
     buying_power: float = 0.0
 
@@ -446,6 +446,9 @@ class Brokerage(ABC):
     @abstractmethod
     def get_account_state(self) -> Dict[str, Any]:
         """Return equity, cash, and buying power.
+
+        ``cash`` must exclude anything borrowable and go negative on a margin debit: it is what
+        keeps order funding from spending margin. ``buying_power`` may include margin.
 
         May also carry ``last_equity``: what the account was worth at the start of the session,
         which is the only way to say what it made today. A broker that cannot answer omits the

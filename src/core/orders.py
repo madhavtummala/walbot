@@ -116,7 +116,7 @@ def plan_position_orders(
     shares because fractional quantities cannot be shorted.
 
     Sizes against the whole book. Whether the account can pay for the result is a separate
-    question, answered by :func:`fund_planned_orders` against buying power.
+    question, answered by :func:`fund_planned_orders` against cash.
     """
     target_shares = {
         symbol: _shares_for_target_weight(
@@ -240,7 +240,7 @@ def _liquidation_legs(
     planned_orders: list[dict[str, str | int | float]],
     supports_fractional_shares: bool = False,
 ) -> list[dict[str, str | int | float]]:
-    """Sell cash-like holdings to cover what buying power cannot.
+    """Sell cash-like holdings to cover what cash on hand cannot.
 
     Symbols the batch already trades are skipped. That is arithmetic rather than strategy:
     their proceeds are counted already if the plan sells them, and liquidating something the
@@ -359,10 +359,48 @@ def _fit_buys_to_budget(
     return funded, unfunded
 
 
+def buy_cost(quantity: float, price: float, asset_type: str = "equity") -> float:
+    """Dollars a buy takes out of cash. An option is quoted per share and sold by the hundred."""
+    return float(quantity) * float(price) * (100.0 if asset_type == "option" else 1.0)
+
+
+def cash_after_open_buys(
+    cash: float,
+    open_orders: list[dict[str, Any]],
+    latest_prices: dict[str, float] | None = None,
+) -> float:
+    """``cash`` less what buy orders already working at the broker will take when they fill.
+
+    A broker nets open orders out of buying power but not out of cash, so without this two runs
+    could each spend the same dollars and the second fill would land on margin. An open buy
+    nobody can price reserves all the cash there is, since its cost cannot be bounded.
+    """
+    remaining = float(cash)
+    unpriced: list[str] = []
+    for row in open_orders:
+        if str(row.get("action", "")).lower() != "buy":
+            continue
+        quantity = float(row.get("quantity") or 0.0) - float(row.get("filled_quantity") or 0.0)
+        if quantity <= SHARE_EPSILON:
+            continue
+        symbol = str(row.get("symbol", ""))
+        price = float(
+            row.get("limit_price") or row.get("stop_price") or (latest_prices or {}).get(symbol) or 0.0
+        )
+        if price <= 0:
+            unpriced.append(symbol)
+            continue
+        remaining -= buy_cost(quantity, price, str(row.get("asset_type") or "equity"))
+    if unpriced:
+        logger.warning("Open buys with no known price reserve all cash: %s", ", ".join(unpriced))
+        remaining = min(remaining, 0.0)
+    return remaining
+
+
 def fund_planned_orders(
     planned_orders: list[dict[str, str | int | float]],
     *,
-    buying_power: float,
+    available_cash: float,
     reserve: float = 0.0,
     cash_equivalents: dict[str, dict[str, float]] | None = None,
     min_trade_dollars: float = 0.0,
@@ -371,8 +409,13 @@ def fund_planned_orders(
 ) -> tuple[list[dict[str, str | int | float]], list[dict[str, str | int | float]], dict[str, Any]]:
     """Fit a planned batch to the money that will actually be there to pay for it.
 
-    Planning sizes a *portfolio* against equity; this sizes a *batch* against buying power,
-    and the two are not the same sum. Without it the tail legs of a batch are submitted at
+    Planning sizes a *portfolio* against equity; this sizes a *batch* against cash,
+    and the two are not the same sum. Cash rather than buying power, because on a margin account
+    buying power includes borrowing, and spending that would also leave ``cash_equivalents``
+    untouched until the loan ran out. ``available_cash`` is negative when the account already
+    owes, and that debt is covered before any buy is.
+
+    Without this the tail legs of a batch are submitted at
     their full target and refused one at a time by the broker, leaving the book half-rebalanced
     and the next session re-attempting the same impossible state.
 
@@ -393,7 +436,9 @@ def fund_planned_orders(
     # A short sale brings a margin requirement rather than spendable cash, so its notional is
     # deliberately not counted as proceeds.
     proceeds = sum(float(order["trade_dollars"]) for order in sells if not order.get("opens_short"))
-    budget = max(float(buying_power) - max(float(reserve), 0.0), 0.0) + proceeds
+    cash = float(available_cash)
+    # The reserve can use up positive cash but never adds to a debt.
+    budget = max(cash - max(float(reserve), 0.0), min(cash, 0.0)) + proceeds
 
     liquidation: list[dict[str, str | int | float]] = []
     if requested > budget + FUNDING_EPSILON and cash_equivalents:
@@ -421,13 +466,13 @@ def fund_planned_orders(
                 "Batch needs $%.2f of buys against $%.2f available; fitting by %s", requested, budget, policy
             )
         funded, unfunded = _fit_buys_to_budget(
-            buys, budget, policy, min_trade_dollars, supports_fractional_shares
+            buys, max(budget, 0.0), policy, min_trade_dollars, supports_fractional_shares
         )
 
     priced_sells = [{**order, "requested_quantity": float(order["quantity"]), "funding_status": "full"} for order in sells]
     funded_notional = sum(float(order["trade_dollars"]) for order in funded)
     report = {
-        "buying_power": float(buying_power),
+        "available_cash": cash,
         "reserve": max(float(reserve), 0.0),
         "sale_proceeds": proceeds,
         "cash_equivalents_liquidated": sum(float(leg["trade_dollars"]) for leg in liquidation),

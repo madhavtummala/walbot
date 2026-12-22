@@ -359,7 +359,11 @@ class SchwabBrokerage(BaseBrokerage):
             last_equity = float(last_equity) + self._funded_today()
         # Schwab reports total account value as liquidationValue; equity is margin-only.
         equity = balances.get("liquidationValue", balances.get("equity", 0.0))
-        cash = balances.get("cashBalance", balances.get("cashAvailableForTrading", 0.0))
+        # Net of any margin debit, which Schwab reports as its own negative field rather than in
+        # ``cashBalance`` -- so an account that owes money reads as owing it, not as holding zero.
+        cash = float(balances.get("cashBalance", balances.get("cashAvailableForTrading", 0.0)) or 0.0)
+        cash += min(float(balances.get("marginBalance") or 0.0), 0.0)
+        # On a margin account this includes what could be borrowed. Order funding caps it at cash.
         buying_power = balances.get("buyingPower", balances.get("cashAvailableForTrading", cash))
         return {
             "equity": float(equity or 0.0),

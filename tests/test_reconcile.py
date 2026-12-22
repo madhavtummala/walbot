@@ -29,6 +29,11 @@ class FakeBrokerage:
         self.cancelled: list[str] = []
         self.replaced: list[tuple[str, OrderRequest]] = []
         self._next_id = 100
+        self.cash = 100_000.0
+
+    def get_account_state(self) -> dict[str, Any]:
+        # Buying power is deliberately huge: no bid may ever be justified by it.
+        return {"equity": 100_000.0, "cash": self.cash, "buying_power": 1_000_000.0}
 
     def get_orders(self, status: str = "WORKING", *, days: int = 60) -> list[dict[str, Any]]:
         return list(self.working)
@@ -350,3 +355,52 @@ def test_a_rejected_order_still_reports_the_price_it_asked_for() -> None:
     assert rejected["limit_price"] == 1.15
     assert rejected["order_type"] == "limit"
     assert "uncovered" in rejected["reason"]
+
+
+def test_a_bid_that_cash_cannot_cover_is_not_sent() -> None:
+    brokerage = FakeBrokerage()
+    brokerage.cash = 100.0
+
+    outcome = run(brokerage, [DesiredOrder(key="QQQM:entry", request=bid(1.15))])
+
+    assert brokerage.submitted == []
+    assert outcome["order_results"][0]["status"] == "rejected"
+    assert "without margin" in outcome["order_results"][0]["reason"]
+
+
+def test_two_bids_cannot_share_the_same_cash() -> None:
+    brokerage = FakeBrokerage()
+    brokerage.cash = 200.0
+
+    run(brokerage, [DesiredOrder(key="A:entry", request=bid(1.15)), DesiredOrder(key="B:entry", request=bid(1.15))])
+
+    assert len(brokerage.submitted) == 1
+
+
+def test_repricing_counts_the_new_cost_once_and_keeps_the_old_order_if_short() -> None:
+    order = [DesiredOrder(key="QQQM:entry", request=bid(1.50))]
+    state = {ORDER_IDS_KEY: {"QQQM:entry": "100"}}
+
+    funded = FakeBrokerage([working_bid("100", 1.15)])
+    funded.cash = 150.0
+    run(funded, order, state)
+    assert len(funded.replaced) == 1
+
+    short = FakeBrokerage([working_bid("100", 1.15)])
+    short.cash = 120.0
+    outcome = run(short, order, state)
+    assert (short.replaced, short.cancelled) == ([], [])
+    assert outcome["state"][ORDER_IDS_KEY] == {"QQQM:entry": "100"}
+
+
+def test_an_exit_is_sent_whatever_the_cash() -> None:
+    brokerage = FakeBrokerage()
+    brokerage.cash = -500.0
+    sell = OrderRequest(
+        symbol="QQQM  260220C00100000", action="sell", quantity=1,
+        order_type="limit", limit_price=1.0, asset_type="option",
+    )
+
+    run(brokerage, [DesiredOrder(key="QQQM:exit", request=sell)])
+
+    assert len(brokerage.submitted) == 1
