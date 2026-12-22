@@ -467,32 +467,6 @@ def test_the_defensive_sleeve_is_itself_ranked() -> None:
 # =========================================================================================
 
 
-def test_a_session_breaker_cannot_fire_at_this_algorithms_cadence() -> None:
-    """Why ``intraday_drawdown_limit`` was removed rather than merely switched off.
-
-    The shared breaker measures the drop from the equity it first saw *this session*. Dual
-    Momentum runs ``DAILY_AT_OPEN``, so every run opens a new session and rebases that
-    reference to the current equity -- the drawdown it computes is identically zero however
-    far the book has fallen since yesterday. A knob that reads as crash protection and
-    provides none is worse than no knob.
-
-    Kept as a test because the trap is in the interaction, not in either piece.
-    """
-    from src.algorithms.risk import session_drawdown_breached
-
-    state: dict = {}
-    monday = datetime(2026, 6, 5, 15, tzinfo=timezone.utc)
-    tuesday = datetime(2026, 6, 8, 15, tzinfo=timezone.utc)
-
-    assert session_drawdown_breached(state, 10_000.0, -0.015, monday) is False
-    # Down 20% overnight, and the next daily run still reads a drawdown of exactly zero.
-    assert session_drawdown_breached(state, 8_000.0, -0.015, tuesday) is False
-    assert state["session_drawdown"] == 0.0
-
-    # Called twice inside one session -- it works as intended.
-    assert session_drawdown_breached(state, 7_800.0, -0.015, tuesday) is True
-
-
 def test_a_single_session_collapse_still_sells_the_holding() -> None:
     """``max_daily_drop`` is the stop that survives, and it reads close-to-close returns."""
     config = RallyRotationConfig(max_daily_drop=0.10)
@@ -534,7 +508,6 @@ def test_the_algorithm_is_registered_and_declares_what_it_needs() -> None:
     assert requirements.intraday_lookback_minutes == 0
     assert requirements.daily_lookback_days >= 100
     assert requirements.paper_only is True
-    assert requirements.needs_sentiment is False, "sentiment is off until it is phased in"
 
 
 def test_sizing_carries_no_cash_buffer() -> None:

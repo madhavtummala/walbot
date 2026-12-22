@@ -77,11 +77,6 @@ html[data-theme="dark"] .tuneBody .configField {
   background: rgba(30, 41, 59, 0.5);
 }
 
-html[data-theme="dark"] .strategySignals li {
-  background: rgba(51, 65, 85, 0.55);
-}
-
-html[data-theme="dark"] .signalSummary p,
 html[data-theme="dark"] .signalRows article {
   background: rgba(30, 41, 59, 0.5);
 }
@@ -105,21 +100,14 @@ html[data-theme="dark"] .navToggle {
 
 html[data-theme="dark"] .pill,
 html[data-theme="dark"] .chip,
-html[data-theme="dark"] .deployChip,
 html[data-theme="dark"] .metric {
   background: rgba(51, 65, 85, 0.55);
-}
-
-html[data-theme="dark"] .statBlock {
-  background: rgba(30, 41, 59, 0.58);
 }
 
 html[data-theme="dark"] .tableWrap.is-scroll thead th {
   background: rgba(15, 23, 42, 0.97);
 }
 
-html[data-theme="dark"] .metricPill,
-html[data-theme="dark"] .strategyMeta span,
 html[data-theme="dark"] .side {
   background: rgba(148, 163, 184, 0.16);
 }
@@ -139,14 +127,6 @@ html[data-theme="dark"] .actionBadge.is-hold {
   background: rgba(255, 255, 255, 0.08);
 }
 
-html[data-theme="dark"] .navBadge {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-html[data-theme="dark"] .navItem.is-active .navBadge {
-  background: rgba(0, 0, 0, 0.22);
-}
-
 html[data-theme="dark"] .navItem.is-active {
   background: #e5e7eb;
   color: #0b1220;
@@ -156,10 +136,6 @@ html[data-theme="dark"] .navItem.is-active .navStat,
 html[data-theme="dark"] .navItem.is-active .gain,
 html[data-theme="dark"] .navItem.is-active .loss {
   color: #0b1220;
-}
-
-html[data-theme="dark"] .deployChip:hover {
-  border-color: rgba(148, 163, 184, 0.32);
 }
 
 html[data-theme="dark"] .statusDot.is-off {
@@ -172,28 +148,6 @@ html[data-theme="dark"] .formula {
 
 html[data-theme="dark"] .fieldEffect {
   color: rgba(229, 231, 235, 0.55);
-}
-
-/* -- accent-tinted status surfaces ----------------------------------------------------- */
-
-html[data-theme="dark"] .tone-0 {
-  background: linear-gradient(135deg, rgba(52, 211, 153, 0.18), rgba(30, 41, 59, 0.6));
-}
-
-html[data-theme="dark"] .tone-1 {
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.18), rgba(30, 41, 59, 0.6));
-}
-
-html[data-theme="dark"] .tone-2 {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(30, 41, 59, 0.6));
-}
-
-html[data-theme="dark"] .tone-3 {
-  background: linear-gradient(135deg, rgba(45, 212, 191, 0.16), rgba(30, 41, 59, 0.6));
-}
-
-html[data-theme="dark"] .tone-4 {
-  background: linear-gradient(135deg, rgba(251, 113, 133, 0.14), rgba(30, 41, 59, 0.6));
 }
 
 html[data-theme="dark"] .actionBadge.is-enter { color: #34d399; background: rgba(52, 211, 153, 0.16); }

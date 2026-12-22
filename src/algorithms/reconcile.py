@@ -24,22 +24,6 @@ logger = logging.getLogger(__name__)
 ORDER_IDS_KEY = "order_ids"
 
 
-def broker_supports_oco(account_id: str) -> bool:
-    """Whether this account's broker will hold an OCO pair itself.
-
-    Read off the class without instantiating it (and authenticating), since this is a property
-    of the venue, not of a live session. Unknown accounts fall back to ``False``, the
-    conservative reading.
-    """
-    from ..brokerages.registry import get_brokerage_class
-    from ..core.config import get_account_broker_type
-
-    try:
-        return bool(get_brokerage_class(get_account_broker_type(account_id)).supports_oco)
-    except Exception:
-        return False
-
-
 def reconcile_orders(
     desired: List[DesiredOrder],
     brokerage: Any,

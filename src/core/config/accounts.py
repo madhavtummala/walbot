@@ -28,13 +28,9 @@ class UnknownAccountError(KeyError):
 def _normalize_accounts_config(raw: dict[str, Any]) -> tuple[str, dict[str, dict[str, Any]]]:
     if not raw:
         return "", {}
-    if isinstance(raw.get("accounts"), list):
-        return str(raw.get("default") or ""), _normalize_keyed_items(raw.get("accounts"))
-    accounts = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else raw
-    if not isinstance(accounts, dict):
-        return "", {}
-    items = accounts.get("items", accounts.get("accounts", []))
-    return str(accounts.get("default") or raw.get("default") or ""), _normalize_keyed_items(items)
+    accounts = raw.get("accounts")
+    items = accounts.get("items") if isinstance(accounts, dict) else {}
+    return str(raw.get("default") or ""), _normalize_keyed_items(items)
 
 
 def get_account_broker_type(account_id: str) -> str:

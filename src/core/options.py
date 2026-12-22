@@ -30,7 +30,6 @@ from typing import Any
 #: only accepts its own, which is why :func:`osi_symbol` takes a ``padded`` flag rather than
 #: picking one. Accepting only the padded form made Alpaca's option *positions* invisible, since
 #: :func:`is_osi_symbol` is what tells a held contract from a held equity.
-OSI_LENGTH = 21
 _OSI_PATTERN = re.compile(
     r"^(?P<root>[A-Za-z ]{1,6}?) *(?P<expiry>\d{6})(?P<kind>[CP])(?P<strike>\d{8})$"
 )

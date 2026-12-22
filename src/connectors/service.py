@@ -9,9 +9,7 @@ import pandas as pd
 from ..core.config import Config
 from ..data.duckdb_store import DAILY_INTERVAL_MINUTES
 from ..data.provider_cache import (
-    load_cached_payload,
     provider_is_limited,
-    save_cached_payload,
 )
 
 logger = logging.getLogger(__name__)
@@ -19,14 +17,10 @@ logger = logging.getLogger(__name__)
 # Providers are declared in ``registry`` and imported on first use.
 from .registry import (  # noqa: E402
     MARKET_DATA,
-    NEWS_FETCHER_REGISTRY as NEWS_FETCHERS,
     market_provider,
 )
 
 from .cache import (  # noqa: E402
-    _news_cache_key,
-    _read_duckdb_sentiment,
-    _write_duckdb_sentiment,
     cache_is_current,
     cached_bars_frontier,
 )
@@ -37,7 +31,6 @@ from .sources import (  # noqa: E402
     EXTERNAL_AUTH_PROVIDERS,
     INTRADAY_MARKET_CATEGORY,
     MARKET_CATEGORY,
-    NEWS_CATEGORY,
     ProviderRateLimited,
     ProviderUnavailable,
     _enabled,
@@ -271,15 +264,8 @@ def load_current_prices(
     fallback. Each quote is written through to the payload cache as it is fetched, so a
     later off-hours read has something to degrade to.
 
-    **Providers only. The Schwab stream is deliberately not consulted here**, though it used
-    to answer first for any symbol it had a quote for under fifteen seconds old. This is the
-    price an algorithm sizes with -- ``resolve_target_shares`` turns a weight or a notional
-    into share counts with it, and DCA's floor is one share of it -- so it has to be
-    reproducible. A stream quote made it three things it must not be: different from what a
-    replay sees (``ReplayContextSource`` has no socket), differently shaped (a stream quote
-    carries bid/ask, a REST snapshot does not), and dependent on whether a fifteen-second
-    window happened to be open at the moment of the run, so two runs a second apart could
-    size differently from the same market.
+    Providers only, so the price an algorithm sizes with is reproducible and shaped the same
+    in a live run and a replay.
     """
     wanted = [symbol.upper() for symbol in symbols]
     quotes: dict[str, dict[str, Any]] = {}
@@ -459,97 +445,3 @@ def append_latest_quotes_to_bars(
         work = work.dropna(subset=["timestamp"]).sort_values("timestamp")
         merged[symbol] = work.drop_duplicates(subset=["timestamp"], keep="last").reset_index(drop=True)
     return merged
-
-
-def fetch_latest_news_sentiment(
-    symbols: list[str],
-    config: Config,
-    *,
-    force_refresh: bool = False,
-    provider: str | None = None,
-) -> list[dict[str, Any]]:
-    wanted = [symbol.upper() for symbol in symbols]
-    cache_key = _news_cache_key(wanted)
-    providers = [provider.lower()] if provider else (
-        [item.lower() for item in getattr(config, "sentiment_data_provider_order", [])]
-        or [item.lower() for item in config.news_sentiment_provider_order]
-    )
-    all_records: list[dict[str, Any]] = []
-    for index, provider in enumerate(providers):
-        if provider not in NEWS_FETCHERS:
-            logger.warning("News/sentiment provider %s is not supported; skipping", provider)
-            continue
-        next_provider = _next_provider_name(providers, index, NEWS_FETCHERS, config, NEWS_CATEGORY, {"stocktwits"})
-        if provider_is_limited(provider):
-            log = logger.info if next_provider else logger.warning
-            log(
-                "News/sentiment provider %s is marked rate-limited%s",
-                provider,
-                _fallback_suffix(next_provider),
-            )
-            continue
-        if not _enabled(config, NEWS_CATEGORY, provider, uses_external_auth=(provider == "stocktwits")):
-            continue
-        if not force_refresh:
-            cached = load_cached_payload(NEWS_CATEGORY, provider, cache_key)
-            if cached:
-                all_records.extend({**record, "cached": True} for record in cached)
-                continue
-            duckdb_records = _read_duckdb_sentiment(provider, wanted)
-            if duckdb_records:
-                all_records.extend({**record, "cached": True} for record in duckdb_records)
-                continue
-        try:
-            records = NEWS_FETCHERS[provider](wanted, config)
-        except ProviderRateLimited as exc:
-            log = logger.info if next_provider else logger.warning
-            log(
-                "News/sentiment provider %s hit its rate limit%s: %s",
-                provider,
-                _fallback_suffix(next_provider),
-                exc,
-            )
-            continue
-        except ProviderUnavailable as exc:
-            log = logger.info if next_provider else logger.warning
-            log(
-                "News/sentiment provider %s failed%s: %s",
-                provider,
-                _fallback_suffix(next_provider),
-                exc,
-            )
-            continue
-        except Exception as exc:
-            log = logger.info if next_provider else logger.warning
-            log(
-                "News/sentiment provider %s failed%s: %s",
-                provider,
-                _fallback_suffix(next_provider),
-                exc,
-            )
-            continue
-        if records:
-            save_cached_payload(
-                NEWS_CATEGORY,
-                provider,
-                cache_key,
-                records,
-                ttl_seconds=config.news_sentiment_cache_ttl_seconds,
-            )
-            _write_duckdb_sentiment(
-                provider,
-                records,
-                ttl_seconds=getattr(config, "sentiment_data_cache_ttl_seconds", config.news_sentiment_cache_ttl_seconds),
-            )
-            all_records.extend(records)
-            continue
-        log = logger.info if next_provider else logger.warning
-        log(
-            "News/sentiment provider %s returned no records%s",
-            provider,
-            _fallback_suffix(next_provider),
-        )
-    return all_records
-
-
-

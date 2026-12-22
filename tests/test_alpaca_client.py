@@ -8,7 +8,6 @@ from src.brokerages.alpaca.client import (
     get_historical_intraday_bars,
     get_latest_price,
     is_market_open,
-    submit_option_limit_order,
     validate_short_sale_feasibility,
 )
 from src.core.config import Config
@@ -189,19 +188,3 @@ def test_validate_short_sale_feasibility_rejects_account_without_shorting() -> N
 
     assert result["shortable"] is False
     assert result["reason"] == "account shorting is not enabled"
-
-
-def test_submit_option_limit_order_uses_buy_to_open_intent() -> None:
-    captured = {}
-
-    class FakeTradingClient:
-        def submit_order(self, order_data):
-            captured["order"] = order_data
-            return type("Order", (), {"id": "order-1"})()
-
-    submit_option_limit_order(FakeTradingClient(), "SPY260116C00100000", "buy", 1, 2.15)
-
-    order = captured["order"]
-    assert order.symbol == "SPY260116C00100000"
-    assert order.limit_price == 2.15
-    assert order.position_intent.value == "buy_to_open"

@@ -71,13 +71,6 @@ def prune(connection: Any, *, dry_run: bool) -> list[str]:
                       f"(configured: {sorted(live)})")
         run("delete from api_cache where lower(provider) not in (select unnest(?))", [sorted(live)])
 
-    # -- sentiment_records: no configured provider to refresh them -----------------------
-    if not (config.sentiment_data_provider_order or []):
-        count = connection.execute("select count(*) from sentiment_records").fetchone()[0]
-        if count:
-            report.append(f"  delete  sentiment_records  {count} rows (no sentiment provider configured)")
-            run("delete from sentiment_records")
-
     # -- dividends: symbols outside the universe -----------------------------------------
     count = connection.execute(
         "select count(*) from dividends where symbol not in (select unnest(?))", [universe]).fetchone()[0]

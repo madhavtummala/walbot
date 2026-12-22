@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import os
 import threading
@@ -407,17 +406,6 @@ def _connect(db_path: str | None = None):
     return connection
 
 
-def close_connections() -> None:
-    """Drop every pooled connection. For tests and shutdown."""
-    with _IDLE:
-        for resolved in list(_HANDLES):
-            handle = _HANDLES.pop(resolved)
-            try:
-                handle.connection.close()
-            except Exception:  # pragma: no cover - closing a dead handle is not an error
-                pass
-
-
 def _create_market_bars(connection) -> None:
     connection.execute(
         """
@@ -471,22 +459,6 @@ def _scalar(connection, query: str, params: list[Any] | None = None) -> int:
 
 def initialize_schema(connection) -> None:
     _create_market_bars(connection)
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS sentiment_records (
-            provider VARCHAR NOT NULL,
-            symbol VARCHAR NOT NULL,
-            timestamp TIMESTAMPTZ NOT NULL,
-            mentions DOUBLE NOT NULL,
-            sentiment DOUBLE NOT NULL,
-            social_score DOUBLE NOT NULL,
-            title VARCHAR,
-            url VARCHAR,
-            raw_json VARCHAR,
-            PRIMARY KEY (provider, symbol, timestamp, title)
-        )
-        """
-    )
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS app_state (
@@ -751,96 +723,6 @@ def market_bars_summary(
         }
         for row in frame.to_dict(orient="records")
     ]
-
-
-def read_sentiment_records(
-    provider: str,
-    symbols: list[str],
-    *,
-    start: datetime | None = None,
-    end: datetime | None = None,
-    db_path: str | None = None,
-) -> list[dict[str, Any]]:
-    wanted = [symbol.upper() for symbol in symbols]
-    clauses = ["provider = ?", "symbol IN (" + ",".join(["?"] * len(wanted)) + ")"]
-    params: list[Any] = [provider, *wanted]
-    if start is not None:
-        clauses.append("timestamp >= ?")
-        params.append(pd.Timestamp(start).to_pydatetime())
-    if end is not None:
-        clauses.append("timestamp <= ?")
-        params.append(pd.Timestamp(end).to_pydatetime())
-    query = f"""
-        SELECT timestamp, symbol, mentions, sentiment, social_score, provider, title, url, raw_json
-        FROM sentiment_records
-        WHERE {' AND '.join(clauses)}
-        ORDER BY timestamp ASC
-    """
-    with _connect(db_path) as connection:
-        frame = connection.execute(query, params).fetchdf()
-    records: list[dict[str, Any]] = []
-    for row in frame.to_dict(orient="records"):
-        raw = row.get("raw_json")
-        records.append(
-            {
-                "timestamp": pd.Timestamp(row["timestamp"]).isoformat(),
-                "symbol": str(row["symbol"]).upper(),
-                "mentions": float(row["mentions"]),
-                "sentiment": float(row["sentiment"]),
-                "social_score": float(row["social_score"]),
-                "provider": str(row["provider"]),
-                "title": str(row.get("title") or ""),
-                "url": str(row.get("url") or ""),
-                "raw": json.loads(raw) if raw else {},
-            }
-        )
-    return records
-
-
-def write_sentiment_records(
-    provider: str,
-    records: list[dict[str, Any]],
-    *,
-    ttl_seconds: int | None = None,
-    db_path: str | None = None,
-) -> int:
-    if not records:
-        return 0
-    rows = []
-    for record in records:
-        timestamp = pd.to_datetime(record.get("timestamp"), utc=True, errors="coerce")
-        if pd.isna(timestamp):
-            continue
-        rows.append(
-            (
-                provider,
-                str(record.get("symbol") or "").upper(),
-                pd.Timestamp(timestamp).to_pydatetime(),
-                float(record.get("mentions") or 0.0),
-                float(record.get("sentiment") or 0.0),
-                float(record.get("social_score") or 0.0),
-                str(record.get("title") or ""),
-                str(record.get("url") or ""),
-                json.dumps(record.get("raw") or {}, sort_keys=True, default=str),
-            )
-        )
-    if not rows:
-        return 0
-    with _connect(db_path) as connection:
-        connection.executemany(
-            """
-            INSERT OR REPLACE INTO sentiment_records
-                (provider, symbol, timestamp, mentions, sentiment, social_score, title, url, raw_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            rows,
-        )
-    return len(rows)
-
-
-def compact_storage(db_path: str | None = None) -> None:
-    with _connect(db_path or DUCKDB_STATE_PATH) as connection:
-        connection.execute("CHECKPOINT")
 
 
 #: The grids :func:`read_closest_bar` searches: the fine one the store keeps for recent

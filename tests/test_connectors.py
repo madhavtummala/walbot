@@ -8,9 +8,7 @@ import pandas as pd
 from src.brokerages.alpaca import client as alpaca_client
 from src.connectors import service as connectors
 from src.connectors.market import alpaca as market_alpaca
-from src.connectors.market import finnhub as market_finnhub
 from src.connectors.market import schwab as market_schwab
-from src.connectors.news import stocktwits as news_stocktwits
 from src.connectors.cache import cache_is_current, last_complete_bar_end
 from src.connectors.frames import _empty_bars
 from src.connectors.frames import normalize_intraday_frame
@@ -102,36 +100,36 @@ def test_market_quote_fetch_falls_back_to_next_provider(monkeypatch, caplog) -> 
     calls = []
     saved = []
     config = Config(
-        market_data_provider_order=["finnhub", "alpha_vantage"],
+        market_data_provider_order=["schwab", "yfinance"],
         data_source_configs={
             "market_data": {
                 "providers": {
-                    "finnhub": {"enabled": True, "api_key": "finnhub-key"},
-                    "alpha_vantage": {"enabled": True, "api_key": "alpha-key"},
+                    "schwab": {"enabled": True, "api_key": "schwab-key"},
+                    "yfinance": {"enabled": True, "api_key": "alpha-key"},
                 }
             }
         },
     )
 
     def limited_fetch(_symbols, _config):
-        calls.append("finnhub")
+        calls.append("schwab")
         raise connectors.ProviderRateLimited("quota")
 
     def fallback_fetch(symbols, _config):
-        calls.append("alpha_vantage")
+        calls.append("yfinance")
         return {
             symbol: {
                 "symbol": symbol,
                 "price": 101.0,
                 "timestamp": "2026-05-21T15:30:00+00:00",
-                "provider": "alpha_vantage",
+                "provider": "yfinance",
                 "raw": {},
             }
             for symbol in symbols
         }
 
-    use_provider(monkeypatch, "finnhub", price=lambda symbols, config, **kw: limited_fetch(symbols, config))
-    use_provider(monkeypatch, "alpha_vantage", price=lambda symbols, config, **kw: fallback_fetch(symbols, config))
+    use_provider(monkeypatch, "schwab", price=lambda symbols, config, **kw: limited_fetch(symbols, config))
+    use_provider(monkeypatch, "yfinance", price=lambda symbols, config, **kw: fallback_fetch(symbols, config))
     from src.connectors import base
 
     monkeypatch.setattr(connectors, "provider_is_limited", lambda _provider: False)
@@ -141,11 +139,11 @@ def test_market_quote_fetch_falls_back_to_next_provider(monkeypatch, caplog) -> 
     with caplog.at_level(logging.INFO):
         quotes = connectors.load_latest_prices(["SPY"], config)
 
-    assert calls == ["finnhub", "alpha_vantage"]
+    assert calls == ["schwab", "yfinance"]
     assert quotes["SPY"]["price"] == 101.0
     assert quotes["SPY"]["current"] is True
-    assert saved[0][1] == "alpha_vantage"
-    assert "Market data provider finnhub hit its rate limit; falling back to alpha_vantage" in caplog.text
+    assert saved[0][1] == "yfinance"
+    assert "Market data provider schwab hit its rate limit; falling back to yfinance" in caplog.text
 
 
 def _quote_config() -> Config:
@@ -337,54 +335,6 @@ def test_fetch_alpaca_eod_bars_fetches_when_duckdb_rows_are_stale(monkeypatch) -
     assert bars["SPY"]["close"].tolist() == [110.5]
 
 
-def test_fetch_finnhub_intraday_bars_parses_and_caches_candles(monkeypatch) -> None:
-    saved = {}
-    config = Config(
-        data_source_configs={
-            "market_data": {
-                "providers": {
-                    "finnhub": {"enabled": True, "api_key": "finnhub-key"},
-                }
-            }
-        }
-    )
-
-    def fake_request(provider, category, url, params=None, headers=None):
-        assert provider == "finnhub"
-        assert category == connectors.INTRADAY_MARKET_CATEGORY
-        assert url.endswith("/stock/candle")
-        assert params["symbol"] == "SPY"
-        assert params["resolution"] == "30"
-        return {
-            "s": "ok",
-            "t": [1_779_999_000, 1_780_000_800],
-            "o": [100.0, 101.0],
-            "h": [101.0, 102.0],
-            "l": [99.0, 100.0],
-            "c": [100.5, 101.5],
-            "v": [1000, 2000],
-        }
-
-    monkeypatch.setattr(market_finnhub, "_request_json", fake_request)
-    from src.connectors import base
-
-    monkeypatch.setattr(base, "_read_duckdb_bars", lambda *_a, **_kw: pd.DataFrame())
-    monkeypatch.setattr(
-        base, "_write_duckdb_bars",
-        lambda *args, **kwargs: saved.update({"args": args, "kwargs": kwargs}),
-    )
-
-    bars = market_finnhub.Finnhub(config).bars(["SPY"], interval_minutes=30, lookback_bars=2)
-
-    assert bars["SPY"]["close"].tolist() == [100.5, 101.5]
-    # Written straight to the bar store, keyed by provider and resolution -- no payload cache
-    # in front of it any more.
-    assert saved["args"][:3] == ("finnhub", "SPY", 30)
-    # No TTL is passed, and none should be: a printed bar is immutable, so it has nothing to
-    # expire into. The argument used to be threaded here and ignored by the store.
-    assert "ttl_seconds" not in saved["kwargs"]
-
-
 def test_fetch_market_history_uses_yfinance_provider(monkeypatch) -> None:
     calls = {}
     config = Config(intraday_market_data_provider_order=["yfinance"])
@@ -416,10 +366,10 @@ def test_a_provider_that_cannot_serve_the_grid_snaps_to_a_coarser_one() -> None:
 
 def test_fetch_eod_market_bars_falls_back_to_next_provider(monkeypatch, caplog) -> None:
     calls = []
-    config = Config(eod_market_data_provider_order=["finnhub", "yfinance"])
+    config = Config(eod_market_data_provider_order=["schwab", "yfinance"])
 
-    def failing_finnhub(*_args, **_kwargs):
-        calls.append("finnhub")
+    def failing_schwab(*_args, **_kwargs):
+        calls.append("schwab")
         raise connectors.ProviderUnavailable("down")
 
     def working_yfinance(symbols, _config, *, interval_minutes, lookback_bars, **_kwargs):
@@ -429,15 +379,15 @@ def test_fetch_eod_market_bars_falls_back_to_next_provider(monkeypatch, caplog) 
         assert lookback_bars == 3
         return {"SPY": pd.DataFrame({"timestamp": pd.to_datetime(["2026-05-01"], utc=True), "close": [101.0]})}
 
-    use_provider(monkeypatch, "finnhub", bars=failing_finnhub)
+    use_provider(monkeypatch, "schwab", bars=failing_schwab)
     use_provider(monkeypatch, "yfinance", bars=working_yfinance)
 
     with caplog.at_level(logging.INFO):
         bars = connectors.fetch_eod_market_bars(["SPY"], config, lookback_bars=3, force_refresh=True)
 
-    assert calls == ["finnhub", "yfinance"]
+    assert calls == ["schwab", "yfinance"]
     assert bars["SPY"]["close"].iloc[-1] == 101.0
-    assert "EOD market data provider finnhub failed; falling back to yfinance" in caplog.text
+    assert "EOD market data provider schwab failed; falling back to yfinance" in caplog.text
 
 
 def test_fetch_schwab_intraday_bars_parses_price_history(monkeypatch) -> None:
@@ -525,157 +475,6 @@ def test_alpaca_quote_fetch_skips_symbols_without_latest_price(monkeypatch) -> N
     assert quotes["QQQ"]["price"] == 50.0
 
 
-def test_news_sentiment_fetch_falls_back_to_stocktwits(monkeypatch, caplog) -> None:
-    config = Config(
-        news_sentiment_provider_order=["marketaux", "stocktwits"],
-        data_source_configs={
-            "news_sentiment": {
-                "providers": {
-                    "marketaux": {"enabled": True, "api_key": "marketaux-key"},
-                    "stocktwits": {"enabled": True},
-                }
-            }
-        },
-    )
-
-    def limited_news(_symbols, _config):
-        raise connectors.ProviderRateLimited("quota")
-
-    def stocktwits_news(symbols, _config):
-        return [
-            {
-                "timestamp": "2026-05-21T15:00:00+00:00",
-                "symbol": symbols[0],
-                "mentions": 1.0,
-                "sentiment": 1.0,
-                "social_score": 1.0,
-                "provider": "stocktwits",
-                "title": "bullish",
-                "url": "",
-                "raw": {},
-            }
-        ]
-
-    monkeypatch.setitem(connectors.NEWS_FETCHERS, "marketaux", limited_news)
-    monkeypatch.setitem(connectors.NEWS_FETCHERS, "stocktwits", stocktwits_news)
-    monkeypatch.setattr(connectors, "provider_is_limited", lambda _provider: False)
-    monkeypatch.setattr(connectors, "load_cached_payload", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(connectors, "save_cached_payload", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(connectors, "_read_duckdb_sentiment", lambda *_args, **_kwargs: [])
-
-    with caplog.at_level(logging.INFO):
-        records = connectors.fetch_latest_news_sentiment(["SPY"], config)
-
-    assert records[0]["provider"] == "stocktwits"
-    assert records[0]["sentiment"] == 1.0
-    assert "News/sentiment provider marketaux hit its rate limit; falling back to stocktwits" in caplog.text
-
-
-def test_news_sentiment_fetch_combines_configured_providers(monkeypatch) -> None:
-    config = Config(
-        news_sentiment_provider_order=["newsapi", "stocktwits"],
-        data_source_configs={
-            "news_sentiment": {
-                "providers": {
-                    "newsapi": {"enabled": True, "api_key": "newsapi-key"},
-                    "stocktwits": {"enabled": True},
-                }
-            }
-        },
-    )
-
-    def newsapi_news(symbols, _config):
-        return [
-            {
-                "timestamp": "2026-05-27T15:00:00+00:00",
-                "symbol": symbols[0],
-                "mentions": 1.0,
-                "sentiment": 0.0,
-                "social_score": 0.0,
-                "provider": "newsapi",
-                "title": "older headline",
-                "url": "",
-                "raw": {},
-            }
-        ]
-
-    def stocktwits_news(symbols, _config):
-        return [
-            {
-                "timestamp": "2026-05-28T15:00:00+00:00",
-                "symbol": symbols[0],
-                "mentions": 42.0,
-                "sentiment": 0.4,
-                "social_score": 0.4,
-                "provider": "stocktwits",
-                "title": "current sentiment",
-                "url": "",
-                "raw": {},
-            }
-        ]
-
-    monkeypatch.setitem(connectors.NEWS_FETCHERS, "newsapi", newsapi_news)
-    monkeypatch.setitem(connectors.NEWS_FETCHERS, "stocktwits", stocktwits_news)
-    monkeypatch.setattr(connectors, "provider_is_limited", lambda _provider: False)
-    monkeypatch.setattr(connectors, "load_cached_payload", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(connectors, "save_cached_payload", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(connectors, "_read_duckdb_sentiment", lambda *_args, **_kwargs: [])
-
-    records = connectors.fetch_latest_news_sentiment(["SPY"], config)
-
-    assert [record["provider"] for record in records] == ["newsapi", "stocktwits"]
-    assert records[-1]["sentiment"] == 0.4
-
-
-def test_sentiment_data_alias_uses_new_provider_order(monkeypatch) -> None:
-    config = Config(
-        sentiment_data_provider_order=["newsapi"],
-        data_source_configs={
-            "sentiment_data": {
-                "providers": {
-                    "newsapi": {"enabled": True, "api_key": "newsapi-key"},
-                }
-            }
-        },
-    )
-
-    def newsapi_news(symbols, _config):
-        return [
-            {
-                "timestamp": "2026-05-27T15:00:00+00:00",
-                "symbol": symbols[0],
-                "mentions": 1.0,
-                "sentiment": 0.2,
-                "social_score": 0.2,
-                "provider": "newsapi",
-                "title": "headline",
-                "url": "",
-                "raw": {},
-            }
-        ]
-
-    monkeypatch.setitem(connectors.NEWS_FETCHERS, "newsapi", newsapi_news)
-    monkeypatch.setattr(connectors, "provider_is_limited", lambda _provider: False)
-    monkeypatch.setattr(connectors, "load_cached_payload", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(connectors, "save_cached_payload", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(connectors, "_read_duckdb_sentiment", lambda *_args, **_kwargs: [])
-
-    records = connectors.fetch_latest_news_sentiment(["SPY"], config)
-
-    assert records[0]["provider"] == "newsapi"
-    assert records[0]["sentiment"] == 0.2
-
-
-def test_news_sentiment_fetch_logs_unsupported_provider(caplog) -> None:
-    config = Config(news_sentiment_provider_order=["newsapi_ai"])
-
-    with caplog.at_level(logging.WARNING):
-        records = connectors.fetch_latest_news_sentiment(["SPY"], config)
-
-    assert records == []
-    assert "News/sentiment provider newsapi_ai is not supported; skipping" in caplog.text
-
-
 def test_provider_order_does_not_enable_missing_provider_section(monkeypatch) -> None:
     config = Config(
         market_data_provider_order=["alpaca"],
@@ -685,32 +484,6 @@ def test_provider_order_does_not_enable_missing_provider_section(monkeypatch) ->
     monkeypatch.setattr(connectors, "prices_from_store", lambda _symbols: {})
 
     assert connectors.load_latest_prices(["SPY"], config) == {}
-
-
-def test_stocktwits_basic_auth_sentiment_endpoint(monkeypatch) -> None:
-    captured = {}
-    config = Config(
-        data_source_configs={
-            "news_sentiment": {
-                "providers": {
-                    "stocktwits": {"username": "user@example.com", "password": "secret"}
-                }
-            }
-        }
-    )
-
-    def fake_request(provider, category, url, params=None, headers=None):
-        captured.update({"provider": provider, "url": url, "headers": headers or {}})
-        return {"data": {"sentiment_score": 0.25, "message_volume": 42, "updated_at": "2026-05-21T15:00:00Z"}}
-
-    monkeypatch.setattr(news_stocktwits, "_request_json", fake_request)
-
-    records = news_stocktwits._fetch_stocktwits_news(["SPY"], config)
-
-    assert records[0]["sentiment"] == 0.25
-    assert records[0]["mentions"] == 42
-    assert "Authorization" in captured["headers"]
-    assert captured["url"].endswith("/SPY/detail")
 
 
 def test_the_ladder_fills_missing_symbols_from_the_next_provider() -> None:
@@ -851,23 +624,6 @@ def test_importing_connectors_does_not_import_every_provider_dependency() -> Non
         capture_output=True, text=True,
     )
     assert result.stdout.strip() == "0", result.stdout + result.stderr
-
-
-def test_the_lazy_registry_resolves_under_every_dict_accessor() -> None:
-    """It subclasses ``dict``, so it has to behave like one everywhere, not just on ``[]``.
-
-    Entries start as ``None`` placeholders and resolve on lookup. The inherited ``values()``,
-    ``items()`` and ``copy()`` returned those placeholders -- a mapping that answered ``in``
-    and ``[]`` correctly while reporting ``None`` for anything not yet imported. Nothing in the
-    codebase calls them today, which is exactly why it would have been found late and from a
-    confusing direction.
-    """
-    from src.connectors.registry import NEWS_FETCHER_REGISTRY as EOD_BAR_REGISTRY
-
-    assert all(callable(f) for f in EOD_BAR_REGISTRY.values())
-    assert all(callable(f) for _, f in EOD_BAR_REGISTRY.items())
-    assert all(callable(f) for f in EOD_BAR_REGISTRY.copy().values())
-    assert all(callable(EOD_BAR_REGISTRY[name]) for name in EOD_BAR_REGISTRY)
 
 
 def test_an_expired_cache_row_is_a_miss_not_a_hit(tmp_path) -> None:
@@ -1145,39 +901,39 @@ def test_a_stale_frame_does_not_block_a_fresher_provider(monkeypatch, caplog) ->
     which is how a symbol could sit weeks behind while a working provider went unconsulted.
     """
     calls = []
-    config = Config(eod_market_data_provider_order=["finnhub", "yfinance"])
+    config = Config(eod_market_data_provider_order=["schwab", "yfinance"])
     frontier = cached_bars_frontier_for_daily()
 
-    def stale_finnhub(symbols, _config, **_kwargs):
-        calls.append("finnhub")
+    def stale_schwab(symbols, _config, **_kwargs):
+        calls.append("schwab")
         return {"SPY": _daily_frame(frontier - pd.Timedelta(days=30), 90.0)}
 
     def current_yfinance(symbols, _config, **_kwargs):
         calls.append("yfinance")
         return {"SPY": _daily_frame(frontier, 101.0)}
 
-    use_provider(monkeypatch, "finnhub", bars=stale_finnhub)
+    use_provider(monkeypatch, "schwab", bars=stale_schwab)
     use_provider(monkeypatch, "yfinance", bars=current_yfinance)
 
     with caplog.at_level(logging.INFO):
         bars = connectors.fetch_eod_market_bars(["SPY"], config, lookback_bars=3, force_refresh=True)
 
-    assert calls == ["finnhub", "yfinance"], "the stale answer ended the walk"
+    assert calls == ["schwab", "yfinance"], "the stale answer ended the walk"
     assert bars["SPY"]["close"].iloc[-1] == 101.0, "the stale frame won the symbol"
     assert "is behind for SPY" in caplog.text
 
 
 def test_a_stale_frame_is_kept_when_no_provider_can_better_it() -> None:
     """Preferring fresh must not mean returning nothing: old bars beat no bars."""
-    config = Config(eod_market_data_provider_order=["finnhub", "yfinance"])
+    config = Config(eod_market_data_provider_order=["schwab", "yfinance"])
     frontier = cached_bars_frontier_for_daily()
     stale = _daily_frame(frontier - pd.Timedelta(days=30), 90.0)
 
     resolved = connectors._run_provider_fallback(
         ["SPY"],
-        ["finnhub", "yfinance"],
+        ["schwab", "yfinance"],
         {
-            "finnhub": lambda: {"SPY": stale},
+            "schwab": lambda: {"SPY": stale},
             "yfinance": lambda: {"SPY": _empty_bars()},
         },
         config,
@@ -1191,14 +947,14 @@ def test_a_stale_frame_is_kept_when_no_provider_can_better_it() -> None:
 
 def test_an_older_frame_never_supersedes_a_newer_one() -> None:
     """The walk is in preference order, so a later provider only wins by reaching further."""
-    config = Config(eod_market_data_provider_order=["finnhub", "yfinance"])
+    config = Config(eod_market_data_provider_order=["schwab", "yfinance"])
     frontier = cached_bars_frontier_for_daily()
 
     resolved = connectors._run_provider_fallback(
         ["SPY"],
-        ["finnhub", "yfinance"],
+        ["schwab", "yfinance"],
         {
-            "finnhub": lambda: {"SPY": _daily_frame(frontier - pd.Timedelta(days=10), 95.0)},
+            "schwab": lambda: {"SPY": _daily_frame(frontier - pd.Timedelta(days=10), 95.0)},
             "yfinance": lambda: {"SPY": _daily_frame(frontier - pd.Timedelta(days=40), 80.0)},
         },
         config,

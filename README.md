@@ -1,13 +1,13 @@
 # Walbot - Pluggable Trading Platform
 
-Walbot is a plugin-oriented trading automation platform with optional agent integration. It supports modular market data connectors, sentiment analysis, extensible trading algorithms, MCP-facing tools for agent runtimes, and automatic DuckDB caching.
+Walbot is a plugin-oriented trading automation platform with optional agent integration. It supports modular market data connectors, extensible trading algorithms, MCP-facing tools for agent runtimes, and automatic DuckDB caching.
 
 ## Architecture
 
 The project follows a **Plugin-Oriented Architecture**:
 
 - **Core (`src/core/`)**: Config, interfaces, orders, portfolio logic, and bot runtime.
-- **Connectors (`src/connectors/`)**: Modular market-data and sentiment providers.
+- **Connectors (`src/connectors/`)**: Modular market-data providers.
 - **Data (`src/data/`)**: State, cache, DuckDB storage, universe, and provider fallback logic.
 - **Algorithms (`src/algorithms/`)**: Strategy plugins for equities, options, and DCA.
 - **MCP (`src/mcp_server.py`)**: Agent-facing tools for runtimes such as OpenClaw.
@@ -18,7 +18,7 @@ The project follows a **Plugin-Oriented Architecture**:
 - **Automatic Caching**: `BaseConnector` automatically caches all requests to DuckDB.
 - **Waterfall Fallback**: Configurable provider order ensures data availability.
 - **Shared Signals**: Reusable indicator library for all strategies.
-- **DuckDB Integration**: Fast, columnar storage for market and sentiment data.
+- **DuckDB Integration**: Fast, columnar storage for market data.
 
 ## Getting Started
 
@@ -86,7 +86,6 @@ Create `.env` in the project root. For local non-Docker development, paths may s
 ```bash
 TRADING_CONFIG_FILE=config/walbot.yaml
 STATE_DUCKDB_PATH=data/walbot.duckdb
-ALPHA_VANTAGE_NEWS_CSV=data/social_trends.csv
 ```
 
 After setup, run the dashboard with the command in [Running the Dashboard](#running-the-dashboard).
@@ -198,9 +197,9 @@ pytest
 
 - `src/api/` - FastAPI API, payload builders, and static web app server
 - `src/algorithms/` - algorithm plugins and strategy implementations
-- `src/connectors/` - market-data and news/sentiment provider connectors
+- `src/connectors/` - market-data provider connectors
 - `src/core/` - config, interfaces, orders, portfolio logic, and bot runtime
-- `src/data/` - state, cache, social data, universe, and storage helpers
+- `src/data/` - state, cache, universe, and storage helpers
 - `src/execution/` - live runner and backtest execution
 - `src/mcp_server.py` - MCP tools for external agent runtimes
 - `src/container_entrypoint.py` - Docker/local runtime entrypoint: dashboard, scheduler, and MCP server

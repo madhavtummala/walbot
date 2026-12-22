@@ -5,8 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
     TRADING_CONFIG_FILE=/config/walbot.yaml \
     STATE_DUCKDB_PATH=/data/walbot.duckdb \
-    TRADABLES_CSV=/app/data/tradable_etfs.csv \
-    ALPHA_VANTAGE_NEWS_CSV=/data/social_trends.csv
+    TRADABLES_CSV=/app/data/tradable_etfs.csv
 
 WORKDIR /app
 

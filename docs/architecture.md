@@ -6,11 +6,10 @@ Data sources are grouped by the shape of data they return:
 
 - `intraday_market_data`: minute-style OHLCV bars.
 - `eod_market_data`: daily OHLCV bars.
-- `sentiment_data`: news, social, and sentiment records.
 
 Provider waterfall order is the order of keys under each category's `providers:` mapping in `config/walbot.yaml`'s `data_sources`. There is no separate `provider_order` key in the desired connector contract.
 
-A provider is one module of fetcher functions -- `market/<name>.py`, `news/<name>.py` -- registered by path in `src/connectors/registry.py` and imported on first use. There is deliberately no provider base class: `connectors/base.py` held three ABCs that nothing implemented and nothing referenced, the second attempt at an abstraction over these fetchers, and it went the way of the first.
+A provider is one module of fetcher functions -- `market/<name>.py` -- registered by path in `src/connectors/registry.py` and imported on first use. There is deliberately no provider base class: `connectors/base.py` held three ABCs that nothing implemented and nothing referenced, the second attempt at an abstraction over these fetchers, and it went the way of the first.
 
 The shared plumbing is split by what it does rather than gathered into one module called `support`:
 

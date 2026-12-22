@@ -1,22 +1,12 @@
-"""Daily-bar feature frames, and the signal rows the options runner ranks underlyings with.
-
-Not an algorithm registry, despite the name and despite once holding a branch per strategy.
-The real algorithms live in ``src/algorithms/`` behind ``BaseAlgorithm``; what survives here
-is the daily-bar feature frame the backtest fetcher also uses, and one scoring rule --
-``rally_rotation`` in the *rule set* sense, a 126/252-day blend -- which ``options/swing.py``
-uses to pick which underlyings to buy contracts on.
-"""
+"""The daily-bar feature frame the backtest reads, and the display name of each algorithm."""
 
 from __future__ import annotations
 
 import math
-from typing import Any
 
 import pandas as pd
 
-from src.common.config_utils import as_float
 from src.data.bars import signal_price
-from src.data.signals.social import compute_social_trend_score
 
 STRATEGY_LABELS = {
     "dippy_dca": "Dippy DCA",
@@ -52,135 +42,3 @@ def prepared_strategy_frame(df: pd.DataFrame) -> pd.DataFrame:
     log_volume = work["volume"].map(math.log1p)
     work["volume_z"] = (log_volume - log_volume.rolling(20).mean()) / log_volume.rolling(20).std().replace(0, pd.NA)
     return work
-
-
-def strategy_row_from_prepared(
-    strategy: str,
-    symbol: str,
-    work: pd.DataFrame,
-    social_df: pd.DataFrame | None = None,
-    *,
-    social_lookback_days: int = 30,
-    social_weight: float = 0.0,
-) -> dict[str, Any]:
-    """One symbol's row under the ``rally_rotation`` rule set: 60% of R126 plus 40% of R252.
-
-    ``strategy`` is kept in the signature because the row carries it through to the caller and
-    because an unknown name must produce a neutral row rather than an error, which is what a
-    caller reading a saved strategy id needs.
-    """
-    if work.empty:
-        return {"symbol": symbol, "side": "FLAT", "signal": 0, "score": 0.0, "target_weight": 0.0}
-    row = work.iloc[-1]
-    close = as_float(row.get("close"))
-    ret_21 = as_float(row.get("ret_21"))
-    ret_63 = as_float(row.get("ret_63"))
-    ret_126 = as_float(row.get("ret_126"))
-    ret_252 = as_float(row.get("ret_252"))
-    sma_50 = as_float(row.get("sma_50"))
-    sma_200 = as_float(row.get("sma_200"))
-    vol = max(as_float(row.get("realized_vol"), 0.2), 0.05)
-    z_20 = as_float(row.get("z_20"))
-    volume_z = as_float(row.get("volume_z"))
-
-    side = "FLAT"
-    score = 0.0
-    price_score = None
-    reason = "No active setup"
-    social = {"social_score": 0.0, "sentiment": 0.0}
-
-    if strategy == "rally_rotation":
-        social = compute_social_trend_score(social_df, social_lookback_days)
-        price_score = 0.6 * ret_126 + 0.4 * ret_252
-        sentiment_tilt = max(0.0, min(float(social_weight or 0.0), 0.5)) * as_float(social.get("social_score"))
-        score = price_score + sentiment_tilt
-        if score > 0 and ret_126 > 0:
-            side, reason = "LONG", "Positive absolute and relative momentum"
-        elif score < -0.02 and ret_126 < 0:
-            side, reason = "SHORT", "Negative absolute momentum"
-        if abs(sentiment_tilt) > 1e-9:
-            reason = f"{reason}; sentiment tilt {sentiment_tilt:+.2f}"
-
-    return {
-        "symbol": symbol,
-        "side": side,
-        "signal": 1 if side == "LONG" else -1 if side == "SHORT" else 0,
-        "score": score,
-        "close": close,
-        "price_score": price_score,
-        "social_score": as_float(social.get("social_score")),
-        "sentiment": as_float(social.get("sentiment")),
-        "ret_short": ret_21,
-        "ret_N": ret_63,
-        "ret_126": ret_126,
-        "ret_252": ret_252,
-        "realized_vol": vol,
-        "sma_50": sma_50,
-        "sma_long": sma_200,
-        "z_20": z_20,
-        "volume_score": volume_z,
-        "reason": reason,
-    }
-
-
-def strategy_row(
-    strategy: str,
-    symbol: str,
-    df: pd.DataFrame,
-    social_df: pd.DataFrame | None = None,
-    *,
-    social_lookback_days: int = 30,
-    social_weight: float = 0.0,
-) -> dict[str, Any]:
-    return strategy_row_from_prepared(
-        strategy,
-        symbol,
-        prepared_strategy_frame(df),
-        social_df,
-        social_lookback_days=social_lookback_days,
-        social_weight=social_weight,
-    )
-
-
-def _rank_strategy_rows(strategy: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Top five long, bottom two short, everything else flat -- then ordered for display."""
-    rows = [dict(row) for row in rows]
-    if strategy == "rally_rotation":
-        ranked = sorted(rows, key=lambda item: item["score"], reverse=True)
-        selected_symbols = {row["symbol"] for row in ranked[: min(5, len(ranked))] if row["score"] > 0}
-        weak_symbols = {row["symbol"] for row in ranked[-2:] if row["score"] < -0.02}
-        for row in rows:
-            if row["symbol"] in selected_symbols:
-                row["side"] = "LONG"
-                row["signal"] = 1
-            elif row["symbol"] in weak_symbols:
-                row["side"] = "SHORT"
-                row["signal"] = -1
-            else:
-                row["side"] = "FLAT"
-                row["signal"] = 0
-                row["reason"] = "Outside current dual-momentum selection"
-    return sorted(rows, key=lambda item: (item["signal"] != 1, item["signal"] == 0, -abs(item.get("score", 0.0))))
-
-
-def strategy_signal_rows(
-    strategy: str,
-    bars_by_symbol: dict[str, pd.DataFrame],
-    social_by_symbol: dict[str, pd.DataFrame] | None = None,
-    *,
-    social_lookback_days: int = 30,
-    social_weight: float = 0.0,
-) -> list[dict[str, Any]]:
-    """Rank a set of symbols under ``strategy``. The options runner's underlying selector."""
-    rows = [
-        strategy_row(
-            strategy,
-            symbol,
-            df,
-            (social_by_symbol or {}).get(symbol),
-            social_lookback_days=social_lookback_days,
-            social_weight=social_weight,
-        )
-        for symbol, df in bars_by_symbol.items()
-    ]
-    return _rank_strategy_rows(strategy, rows)

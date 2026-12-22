@@ -31,9 +31,6 @@ class AlgorithmContext:
     #: at whatever resolution was available -- possibly blending fine bars recently with
     #: coarser ones further back. Read it through ``src/data/bars.py``, never by position.
     intraday_bars_by_symbol: Dict[str, pd.DataFrame] = field(default_factory=dict)
-    #: Per-symbol sentiment score, plus the universe-wide average.
-    sentiment_scores: Dict[str, float] = field(default_factory=dict)
-    market_sentiment: float = 0.0
     positions: Dict[str, int] = field(default_factory=dict)
     #: Average entry price per held symbol, as the broker reports it -- what the account
     #: actually paid, including the slippage between a limit and its fill. Only the broker knows
@@ -79,7 +76,6 @@ class AlgorithmRequirements:
     #: configured default. A provider that cannot serve it supplies its nearest coarser grid
     #: rather than failing, because the horizons no longer depend on getting an exact one.
     preferred_bar_minutes: int = 0
-    needs_sentiment: bool = False
     #: Whether ``AlgorithmContext.state`` should be loaded for this run. Only algorithms that
     #: carry something between runs pay for the read.
     needs_state: bool = False
@@ -225,7 +221,6 @@ ACTION_EXIT = "exit"        #: Closing one that was held.
 ACTION_BLOCKED = "blocked"  #: Wanted, but a gate said no. ``checks`` says which.
 ACTION_IDLE = "idle"        #: Neither held nor wanted this run.
 
-ACTIONS = (ACTION_ENTER, ACTION_HOLD, ACTION_EXIT, ACTION_BLOCKED, ACTION_IDLE)
 
 
 @dataclass(frozen=True)
@@ -430,15 +425,6 @@ class Brokerage(ABC):
     #: brokerage that cannot refuses the order rather than filling something else -- the paper
     #: book would otherwise buy shares of the underlying and report it as a filled contract.
     supports_options: bool = False
-    #: Whether the venue will hold a one-cancels-other pair itself.
-    #:
-    #: Where it will, a bracket is one order and "the target and the stop can never both fill" is
-    #: the exchange's invariant. Where it will not -- Alpaca refuses any complex order class on
-    #: options -- the same bracket has to be two independent orders, and that invariant becomes
-    #: the caller's problem: after one side fills the other is live against a position that no
-    #: longer exists, until something cancels it. Declared so an algorithm can choose which shape
-    #: to emit rather than discovering the difference from a rejection.
-    supports_oco: bool = False
 
     @property
     def is_paper(self) -> bool:
@@ -476,10 +462,6 @@ class Brokerage(ABC):
     @abstractmethod
     def submit_order(self, request: OrderRequest) -> Dict[str, Any]:
         """Execute a trade and return the order result."""
-        pass
-
-    @abstractmethod
-    def cancel_all_orders(self) -> None:
         pass
 
     def get_orders(
@@ -526,16 +508,6 @@ class Brokerage(ABC):
     def is_market_open(self) -> bool:
         """Return whether the market is currently open for trading."""
         return bool(self.get_account_state().get("is_market_open", False))
-
-    def get_buying_power(self) -> float:
-        """What this account may spend right now, per the broker's own accounting.
-
-        Read rather than derived. Settlement rules, margin, and pending orders all move this
-        number, and the broker is the only party that knows the answer -- reconstructing it
-        from equity and a settlement model can only drift away from what the broker will
-        actually accept.
-        """
-        return float(self.get_account_state().get("buying_power", 0.0) or 0.0)
 
     def get_marks(self, symbols: List[str]) -> Dict[str, float]:
         """Last known price per symbol, from the broker's own position marks.
@@ -643,4 +615,3 @@ class Brokerage(ABC):
         The default assumes shorting is allowed.
         """
         return {"shortable": False, "reason": "short sale not confirmed by brokerage"}
-

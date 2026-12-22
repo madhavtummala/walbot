@@ -91,12 +91,11 @@ def log_signals(signals: dict[str, dict[str, float | int]], prices: dict[str, fl
     for symbol, info in signals.items():
         price = prices.get(symbol, float("nan"))
         logger.info(
-            "%s signal=%s score=%.3f price_score=%.3f social=%.3f volume=%.3f ret_N=%s close=%.2f sma_long=%.2f",
+            "%s signal=%s score=%.3f price_score=%.3f volume=%.3f ret_N=%s close=%.2f sma_long=%.2f",
             symbol,
             info.get("signal"),
             info.get("score", 0.0),
             info.get("price_score", 0.0),
-            info.get("social_score", 0.0),
             info.get("volume_score", 0.0),
             info.get("ret_N"),
             price,

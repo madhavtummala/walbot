@@ -2,7 +2,6 @@ from __future__ import annotations
 import pandas as pd
 
 
-BAR_COLUMNS = ["timestamp", "open", "high", "low", "close", "volume"]
 DEFAULT_LONG_MA_DAYS = 200
 
 

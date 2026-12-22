@@ -500,6 +500,5 @@ def test_a_brokerage_that_does_not_answer_is_treated_as_live() -> None:
         def get_account_state(self): return {}
         def get_positions(self): return {}
         def submit_order(self, request): return {}
-        def cancel_all_orders(self): return None
 
     assert Undeclared().is_paper is False

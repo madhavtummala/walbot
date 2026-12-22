@@ -12,7 +12,7 @@ services:
     pull_policy: ${WALBOT_PULL_POLICY:-always}
 
     # Compose reads .env for ${...} substitution only, so credentials have to be handed to the
-    # container explicitly. Alpaca, Alpha Vantage and Schwab all come from here.
+    # container explicitly. Alpaca and Schwab both come from here.
     env_file:
       - .env
 

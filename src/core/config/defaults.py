@@ -49,26 +49,18 @@ BACKTEST_PERIOD = "3m"
 ALGORITHM_EQUITY_CAP = 0.0
 KILL_SWITCH = False
 ALPACA_BASE_URL = "https://paper-api.alpaca.markets"
-HISTORY_EXTRA_BUFFER_DAYS = 250
 TRADABLES_CSV = "data/tradable_etfs.csv"
 ALPACA_DATA_FEED = "iex"
-ALPHA_VANTAGE_NEWS_CSV = "data/social_trends.csv"
-ALPHA_VANTAGE_NEWS_LOOKBACK_DAYS = 30
-ALPHA_VANTAGE_NEWS_LIMIT = 50
-ALPHA_VANTAGE_MAX_SYMBOLS = 20
-ALPHA_VANTAGE_REQUEST_DELAY_SECONDS = 0.0
 #: One file holds every section.
 CONFIG_FILE = "config/walbot.yaml"
 MARKET_DATA_PROVIDER_ORDER: list[str] = []
 INTRADAY_MARKET_DATA_PROVIDER_ORDER: list[str] = ["yfinance"]
 EOD_MARKET_DATA_PROVIDER_ORDER: list[str] = []
-NEWS_SENTIMENT_PROVIDER_ORDER: list[str] = []
 DIVIDEND_PROVIDER_ORDER: list[str] = ["alpaca", "yfinance"]
 MARKET_DATA_CACHE_TTL_SECONDS = 1800
 #: Preferred resolution for fine-grained bars, in minutes. Providers that cannot serve it
 #: fall back to their nearest coarser grid.
 MARKET_DATA_BAR_MINUTES = 5
-NEWS_SENTIMENT_CACHE_TTL_SECONDS = 1800
 ALGORITHM_IDS = {
     "dippy_dca",
     "rally_rotation",
