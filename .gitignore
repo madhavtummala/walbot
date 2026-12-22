@@ -26,3 +26,5 @@ docs/
 # balances, which AGENTS.md says never to persist. agent/MEMORY.md, the durable index, is
 # deliberately not ignored.
 agent/memory/
+# The renewal container: a signed-in browser profile, and the login it uses.
+/schwab-token-renew/
