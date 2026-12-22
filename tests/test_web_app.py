@@ -7,7 +7,7 @@ import re
 import pandas as pd
 import pytest
 
-from src.api.web_app import controls_payload, status_payload, universe_payload
+from src.api.api_payloads import controls_payload, status_payload, universe_payload
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +18,6 @@ def test_status_payload_redacts_secret_values() -> None:
 
     assert isinstance(payload["config"]["alpaca_api_key"], bool)
     assert isinstance(payload["config"]["alpaca_api_secret"], bool)
-    assert isinstance(payload["config"]["alpha_vantage_api_key"], bool)
 
 
 def test_universe_payload_returns_configured_rows() -> None:
@@ -106,7 +105,7 @@ def test_controls_are_not_stretched_by_the_base_button_rule() -> None:
     # The base button rule sets min-height: 42px; .ctl has to override it or icon buttons
     # render far taller than the selects beside them.
     assert "min-height: 30px;" in app_css
-    assert ".ctl.powerButton,\n.ctl.removeBinding {" in app_css
+    assert ".ctl.powerButton {" in app_css
     # Armed deployments must be visually distinct, not just aria-pressed.
     assert ".ctl.powerButton.on {" in app_css
     # Form tuning gets the full page width rather than a 74px value column.

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any
 
 import pandas as pd
 
@@ -19,9 +18,6 @@ from .frames import _empty_bars, filter_bar_range
 
 logger = logging.getLogger(__name__)
 
-INTRADAY_CACHE_TTL_SECONDS = 900
-EOD_CACHE_TTL_SECONDS = 1800
-EOD_BAR_FRESH_FOR_DAYS = 3
 
 #: Regular US equity session, market-local. Intraday bars only appear between these.
 _SESSION_OPEN = (9, 30)
@@ -261,10 +257,6 @@ def cache_is_current(
     return latest >= last_complete_bar_end(interval_minutes, now)
 
 
-def _news_cache_key(symbols: list[str]) -> str:
-    return ",".join(sorted({symbol.upper() for symbol in symbols}))
-
-
 def _read_duckdb_bars(
     provider: str,
     symbol: str,
@@ -331,24 +323,3 @@ def _write_duckdb_bars(
             len(bars),
             exc,
         )
-
-
-def _read_duckdb_sentiment(provider: str, symbols: list[str]) -> list[dict[str, Any]]:
-    try:
-        from ..data.duckdb_store import read_sentiment_records
-
-        return read_sentiment_records(provider, symbols)
-    except RuntimeError as exc:
-        logger.debug("DuckDB sentiment cache unavailable: %s", exc)
-    return []
-
-
-def _write_duckdb_sentiment(provider: str, records: list[dict[str, Any]], *, ttl_seconds: int | None) -> None:
-    if not records:
-        return
-    try:
-        from ..data.duckdb_store import write_sentiment_records
-
-        write_sentiment_records(provider, records, ttl_seconds=ttl_seconds)
-    except RuntimeError as exc:
-        logger.debug("DuckDB sentiment cache unavailable: %s", exc)

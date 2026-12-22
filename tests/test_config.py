@@ -19,8 +19,6 @@ def test_get_config_reads_yaml_accounts_and_knobs(tmp_path, monkeypatch) -> None
 runtime:
   kill_switch: true
   backtest_period: 4m
-social:
-  trends_csv: data/custom_social.csv
 algorithms:
   rally_rotation:
     momentum_lookback_days: 42
@@ -49,20 +47,15 @@ data_sources:
   market_data:
     cache_ttl_seconds: 15
     providers:
-      finnhub:
+      schwab:
       alpaca:
   intraday_market_data:
     cache_ttl_seconds: 9
     providers:
       yfinance:
-  news_sentiment:
-    cache_ttl_seconds: 20
-    providers:
-      stocktwits:
 """,
     )
     monkeypatch.delenv("KILL_SWITCH", raising=False)
-    monkeypatch.delenv("ALPHA_VANTAGE_NEWS_CSV", raising=False)
 
     config = get_config()
 
@@ -80,15 +73,10 @@ data_sources:
     # backtest window, and it does not persist the choice, so there was nothing for a config
     # knob to configure.
     assert not hasattr(config, "backtest_period")
-    assert config.social_trends_csv == "data/custom_social.csv"
-    assert config.market_data_provider_order == ["finnhub", "alpaca"]
+    assert config.market_data_provider_order == ["schwab", "alpaca"]
     assert config.market_data_cache_ttl_seconds == 15
     assert config.intraday_market_data_provider_order == ["yfinance"]
-    assert config.eod_market_data_provider_order == ["finnhub", "alpaca"]
-    assert config.news_sentiment_provider_order == ["stocktwits"]
-    assert config.sentiment_data_provider_order == ["stocktwits"]
-    assert config.news_sentiment_cache_ttl_seconds == 20
-    assert config.sentiment_data_cache_ttl_seconds == 20
+    assert config.eod_market_data_provider_order == ["schwab", "alpaca"]
     assert "rally_rotation" in config.algorithm_configs
     assert config.account_options == [
         {"id": "paper", "label": "Paper Desk"},
@@ -143,8 +131,6 @@ accounts: []
 data_sources:
   market_data:
     providers: []
-  news_sentiment:
-    providers: []
 """,
     )
     monkeypatch.delenv("SYMBOLS", raising=False)
@@ -153,7 +139,6 @@ data_sources:
 
     assert config.account_options == []
     assert config.market_data_provider_order == []
-    assert config.news_sentiment_provider_order == []
     assert config.symbols == ["AAA"]
 
 
@@ -169,19 +154,15 @@ accounts: []
 data_sources:
   market_data:
     providers:
-      finnhub:
-      alpha_vantage:
-  news_sentiment:
-    providers:
-      stocktwits:
+      schwab:
+      yfinance:
 """,
     )
     monkeypatch.delenv("SYMBOLS", raising=False)
 
     config = get_config()
 
-    assert config.market_data_provider_order == ["finnhub", "alpha_vantage"]
-    assert config.news_sentiment_provider_order == ["stocktwits"]
+    assert config.market_data_provider_order == ["schwab", "yfinance"]
 
 
 def test_get_config_reads_new_data_source_categories(tmp_path, monkeypatch) -> None:
@@ -197,29 +178,22 @@ data_sources:
   intraday_market_data:
     cache_ttl_seconds: 7
     providers:
-      finnhub:
+      schwab:
       yfinance:
   eod_market_data:
     cache_ttl_seconds: 11
     providers:
       yfinance:
       alpaca:
-  sentiment_data:
-    cache_ttl_seconds: 13
-    providers:
-      newsapi:
 """,
     )
     monkeypatch.delenv("SYMBOLS", raising=False)
 
     config = get_config()
 
-    assert config.intraday_market_data_provider_order == ["finnhub", "yfinance"]
+    assert config.intraday_market_data_provider_order == ["schwab", "yfinance"]
     assert config.eod_market_data_provider_order == ["yfinance", "alpaca"]
     assert config.market_data_provider_order == ["yfinance", "alpaca"]
-    assert config.sentiment_data_provider_order == ["newsapi"]
-    assert config.news_sentiment_provider_order == ["newsapi"]
-    assert config.sentiment_data_cache_ttl_seconds == 13
 
 
 def test_get_config_reads_tuning_for_the_selected_algorithm(tmp_path, monkeypatch) -> None:

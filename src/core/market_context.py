@@ -2,16 +2,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from src.data.signals.sentiment import sentiment_scores_from_records
-
-import dataclasses
 import logging
 from datetime import datetime, timezone
 from typing import Any
 
 from src.brokerages.alpaca.client import create_data_client
 from src.connectors import (
-    fetch_latest_news_sentiment,
     fetch_market_history,
 )
 from src.core.interfaces import AlgorithmContext
@@ -20,36 +16,6 @@ from src.data import fetch_daily_bars
 from src.data.state_store import algorithm_state_key, load_state
 
 logger = logging.getLogger(__name__)
-
-
-def load_sentiment_scores(symbols: list[str], config) -> tuple[dict[str, float], float]:
-    """Per-symbol sentiment plus the market average, from whichever provider answers.
-
-    A provider outage degrades to neutral rather than failing the run: sentiment is one
-    weighted term in a composite score, and losing it should not stop the algorithm trading.
-    """
-    records: list[dict[str, Any]] = []
-    providers = [str(item).lower() for item in getattr(config, "sentiment_data_provider_order", [])]
-    if not providers:
-        providers = [str(item).lower() for item in getattr(config, "news_sentiment_provider_order", [])]
-    for provider in providers or [""]:
-        provider_config = config
-        if provider and dataclasses.is_dataclass(config):
-            provider_config = dataclasses.replace(config, news_sentiment_provider_order=[provider])
-        try:
-            records.extend(fetch_latest_news_sentiment(symbols, provider_config))
-        except Exception as exc:
-            logger.warning(
-                "Sentiment provider %s unavailable; continuing with neutral fallback: %s",
-                provider or "default",
-                exc,
-            )
-
-    lookback_minutes = int(getattr(config, "sentiment_lookback_minutes", 60) or 60)
-    by_symbol, market_sentiment, _metadata, _providers = sentiment_scores_from_records(
-        symbols, records, lookback_minutes
-    )
-    return by_symbol, market_sentiment
 
 
 class ContextSource(ABC):
@@ -79,10 +45,6 @@ class ContextSource(ABC):
     @abstractmethod
     def intraday_bars(self, symbols: list[str], requirements, config) -> dict[str, Any]:
         ...
-
-    def sentiment(self, symbols: list[str], config) -> tuple[dict[str, float], float]:
-        """Neutral by default: only a live run has a sentiment feed to read."""
-        return {}, 0.0
 
     def extra(self) -> dict[str, Any]:
         return {}
@@ -123,7 +85,6 @@ class LiveContextSource(ContextSource):
         self._data_client = data_client or (create_data_client(config) if config is not None else None)
         self._as_of = as_of
         self._price_quotes: dict[str, dict[str, Any]] = {}
-        self._price_symbols: list[str] = []
 
     @property
     def data_client(self) -> Any:
@@ -135,7 +96,6 @@ class LiveContextSource(ContextSource):
     def latest_prices(self, symbols: list[str], config) -> dict[str, float]:
         from ..connectors import load_latest_prices, prices_from_store
 
-        self._price_symbols = [symbol.upper() for symbol in symbols]
         if self._as_of is not None:
             quotes = prices_from_store([symbol.upper() for symbol in symbols])
         else:
@@ -177,23 +137,8 @@ class LiveContextSource(ContextSource):
             end_date=self._as_of,
         )
 
-    def sentiment(self, symbols: list[str], config) -> tuple[dict[str, float], float]:
-        return load_sentiment_scores(symbols, config)
-
     def extra(self) -> dict[str, Any]:
-        extra: dict[str, Any] = {"data_client": self._data_client, "price_quotes": self._price_quotes}
-        from ..connectors.streaming import stream_status, stream_store
-
-        # Real-time microstructure, when the stream is running: the book and the trade
-        # prints behind the latest bar. An algorithm that never reads these pays nothing,
-        # and a replay (no live stream) sees neither.
-        store = stream_store()
-        if store is not None:
-            symbols = self._price_symbols or None
-            extra["order_books"] = store.snapshot_books(symbols)
-            extra["stream_trades"] = store.snapshot_trades(symbols)
-        extra["stream_status"] = stream_status()
-        return extra
+        return {"data_client": self._data_client, "price_quotes": self._price_quotes}
 
     def capabilities(self, requirements, config) -> dict[str, Any]:
         """Bind the option-chain and pre-market readers, when the algorithm asked for them.
@@ -269,11 +214,6 @@ def build_algorithm_context(
     if requirements.intraday_lookback_minutes:
         intraday_bars_by_symbol = source.intraday_bars(bar_symbols, requirements, config)
 
-    sentiment_scores: dict[str, float] = {}
-    market_sentiment = 0.0
-    if requirements.needs_sentiment:
-        sentiment_scores, market_sentiment = source.sentiment(price_symbols, config)
-
     # Read here, so an algorithm never reaches into the store during its own run. Under a
     # replay this resolves against the throwaway dict ``ephemeral_state`` installs, which is
     # what keeps a backtest from reading -- and then overwriting -- the live account's memory.
@@ -286,8 +226,6 @@ def build_algorithm_context(
         config=config,
         daily_bars_by_symbol=daily_bars_by_symbol,
         intraday_bars_by_symbol=intraday_bars_by_symbol,
-        sentiment_scores=sentiment_scores,
-        market_sentiment=market_sentiment,
         positions=positions,
         cost_basis=dict(cost_basis or {}),
         latest_prices=latest_prices,

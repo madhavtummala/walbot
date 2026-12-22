@@ -36,9 +36,6 @@ class BaseBrokerage(Brokerage):
     def submit_order(self, request: OrderRequest) -> Dict[str, Any]:
         raise NotImplementedError
 
-    def cancel_all_orders(self) -> None:
-        raise NotImplementedError
-
     # -- shared by concrete brokerages ---------------------------------------------------
 
     @staticmethod

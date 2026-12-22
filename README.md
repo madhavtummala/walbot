@@ -1,13 +1,13 @@
 # Walbot - Pluggable Trading Platform
 
-Walbot is a plugin-oriented trading automation platform with optional agent integration. It supports modular market data connectors, sentiment analysis, extensible trading algorithms, MCP-facing tools for agent runtimes, and automatic DuckDB caching.
+Walbot is a plugin-oriented trading automation platform with optional agent integration. It supports modular market data connectors, extensible trading algorithms, MCP-facing tools for agent runtimes, and automatic DuckDB caching.
 
 ## Architecture
 
 The project follows a **Plugin-Oriented Architecture**:
 
 - **Core (`src/core/`)**: Config, interfaces, orders, portfolio logic, and bot runtime.
-- **Connectors (`src/connectors/`)**: Modular market-data and sentiment providers.
+- **Connectors (`src/connectors/`)**: Modular market-data providers.
 - **Data (`src/data/`)**: State, cache, DuckDB storage, universe, and provider fallback logic.
 - **Algorithms (`src/algorithms/`)**: Strategy plugins for equities, options, and DCA.
 - **MCP (`src/mcp_server.py`)**: Agent-facing tools for runtimes such as OpenClaw.
@@ -18,7 +18,7 @@ The project follows a **Plugin-Oriented Architecture**:
 - **Automatic Caching**: `BaseConnector` automatically caches all requests to DuckDB.
 - **Waterfall Fallback**: Configurable provider order ensures data availability.
 - **Shared Signals**: Reusable indicator library for all strategies.
-- **DuckDB Integration**: Fast, columnar storage for market and sentiment data.
+- **DuckDB Integration**: Fast, columnar storage for market data.
 
 ## Getting Started
 
@@ -86,7 +86,6 @@ Create `.env` in the project root. For local non-Docker development, paths may s
 ```bash
 TRADING_CONFIG_FILE=config/walbot.yaml
 STATE_DUCKDB_PATH=data/walbot.duckdb
-ALPHA_VANTAGE_NEWS_CSV=data/social_trends.csv
 ```
 
 After setup, run the dashboard with the command in [Running the Dashboard](#running-the-dashboard).
@@ -114,6 +113,11 @@ There is no out-of-band trade approval. Review happens through the MCP flow inst
 `plan_token`. An external agent reviews it against outside information and calls
 `place_orders(plan_token)` only when satisfied. The plan itself never travels back — it is held
 server-side, so what executes is what was reviewed.
+
+## Exposing the Dashboard
+
+The dashboard and API have no login of their own, and can turn on live trading. Never expose them
+directly: put a reverse proxy with a password in front, and leave only `/schwab/callback` open.
 
 ## Schwab Authorization
 
@@ -146,6 +150,30 @@ Schwab refresh tokens expire **7 days** after the consent that minted them. Refr
 access token does not extend that window, so this is a weekly click. Leave
 `SCHWAB_REFRESH_TOKEN` unset — the token lives in the state store under `schwab_oauth_token`
 along with its issue time, and a stale env value would override it.
+
+### Automatic renewal
+
+The optional `schwab-token-renew` container does that weekly click. It checks hourly, and with less
+than 48 hours left it signs in to Schwab in its own Chrome and walks through the consent pages,
+accepting Schwab's terms and leaving the account selection as Schwab shows it.
+
+```bash
+mkdir -p schwab-token-renew/browser_profile   # a signed-in browser; keep it out of shared backups
+nano schwab-token-renew/login.env             # SCHWAB_USER='...' and SCHWAB_PASSWORD='...', nothing else
+chmod 600 schwab-token-renew/login.env
+docker compose --profile schwab-token-renew up -d
+docker exec -it schwab-token-renew python -m tools.schwab_keeper --now --show   # first login
+```
+
+`--show` lets you watch: go to `http://HOST:6080/vnc.html` over your private network or VPN and
+enter the one-time password the command prints. Never forward that port to the internet. Expect
+Schwab to want a 2FA code the first time; you have 12 minutes to type it into that browser, and
+the rest finishes by itself. Later renewals run unseen unless Schwab asks for a code again.
+
+It logs in at most once a day, and stops completely if a submitted login goes nowhere, so that a
+changed password cannot lock the account. `docker logs schwab-token-renew` says why; the same `--now`
+command starts it again. Nothing is sent to your phone, so the dashboard pill turning amber is
+the sign that it needs you.
 
 Warm or refresh the local YFinance market-data cache:
 
@@ -198,9 +226,9 @@ pytest
 
 - `src/api/` - FastAPI API, payload builders, and static web app server
 - `src/algorithms/` - algorithm plugins and strategy implementations
-- `src/connectors/` - market-data and news/sentiment provider connectors
+- `src/connectors/` - market-data provider connectors
 - `src/core/` - config, interfaces, orders, portfolio logic, and bot runtime
-- `src/data/` - state, cache, social data, universe, and storage helpers
+- `src/data/` - state, cache, universe, and storage helpers
 - `src/execution/` - live runner and backtest execution
 - `src/mcp_server.py` - MCP tools for external agent runtimes
 - `src/container_entrypoint.py` - Docker/local runtime entrypoint: dashboard, scheduler, and MCP server

@@ -47,7 +47,6 @@ _FIELDS: tuple[tuple[str, int, int], ...] = (
     ("day of week", 0, 6),
 )
 
-_WEEKDAY_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 _STEP = re.compile(r"^(?P<range>[^/]+)(?:/(?P<step>\d+))?$")
 
 
@@ -178,50 +177,3 @@ def cron_fire_key(spec: CronSpec, now: datetime, grace_minutes: int = GRACE_MINU
         if spec.matches(candidate):
             return candidate.isoformat(timespec="minutes")
     return None
-
-
-def describe_cron(spec: CronSpec) -> str:
-    """A one-line reading of the expression, for the dashboard.
-
-    Only the common shapes get prose; anything more elaborate falls back to the expression
-    itself, which is more honest than a summary that quietly drops a field.
-    """
-    days = _describe_days(spec)
-    if days is None:
-        # A day pattern prose cannot carry. Returning the raw expression beats appending a time
-        # to a half-description and printing "0 0 1 * * at 00:00".
-        return spec.expression
-    hours = sorted(spec.hours)
-    minutes = sorted(spec.minutes)
-    every_hour = len(hours) == 24
-    every_minute = len(minutes) == 60
-
-    if every_minute or (len(minutes) > 1 and not _is_even_step(minutes)):
-        return spec.expression
-    if len(minutes) > 1:
-        step = minutes[1] - minutes[0]
-        span = "" if every_hour else f" between {hours[0]:02d}:00 and {hours[-1]:02d}:59"
-        return f"{days}, every {step}m{span}"
-    if every_hour:
-        return f"{days}, hourly at :{minutes[0]:02d}"
-    times = ", ".join(f"{hour:02d}:{minutes[0]:02d}" for hour in hours[:4])
-    if len(hours) > 4:
-        times += f" and {len(hours) - 4} more"
-    return f"{days} at {times}"
-
-
-def _is_even_step(minutes: list[int]) -> bool:
-    step = minutes[1] - minutes[0]
-    return all(later - earlier == step for earlier, later in zip(minutes, minutes[1:]))
-
-
-def _describe_days(spec: CronSpec) -> str | None:
-    """Prose for the day pattern, or ``None`` when it has none worth trusting."""
-    if len(spec.days_of_month) < 31 or len(spec.months) < 12:
-        return None
-    weekdays = spec.days_of_week
-    if weekdays == frozenset(range(7)):
-        return "Every day"
-    if weekdays == frozenset({1, 2, 3, 4, 5}):
-        return "Weekdays"
-    return ", ".join(f"{_WEEKDAY_NAMES[day]}s" for day in sorted(weekdays))

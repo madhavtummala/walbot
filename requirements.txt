@@ -6,8 +6,5 @@ numpy>=1.26.0
 PyYAML>=6.0.0
 fastapi>=0.115.0
 uvicorn>=0.30.0
-# 2.0 renamed FastMCP to MCPServer and dropped mcp.server.fastmcp; src/mcp_server.py
-# supports either, but stay below 2.0 until the import path settles.
+# 2.0 renamed FastMCP and dropped mcp.server.fastmcp, which src/mcp_server.py imports.
 mcp>=1.0.0,<2.0.0
-# Schwab streamer websocket (real-time quotes, books, trade prints).
-websockets>=12.0

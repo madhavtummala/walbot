@@ -613,11 +613,6 @@ def _session_facts(now: datetime, cfg: OptionsMaxxingConfig) -> dict[str, Any]:
     }
 
 
-def _parse_time(value: str) -> time:
-    hour, _, minute = str(value or "").partition(":")
-    return time(int(hour or 0), int(minute or 0))
-
-
 def _held_quantities(positions: dict[str, Any]) -> dict[str, int]:
     """Contracts actually held, keyed by underlying.
 
@@ -676,22 +671,6 @@ def _volatility_gate(daily: pd.DataFrame, cfg: OptionsMaxxingConfig) -> tuple[bo
         limit=f"≤ {float(cfg.max_annual_volatility):.0%}",
         blocking=not ok,
     ), annual
-
-
-def _premarket(context: AlgorithmContext, symbol: str) -> dict[str, Any] | None:
-    """This morning's pre-market for one symbol, or ``None`` if it could not be read.
-
-    Failure is not fatal and not silent: a symbol whose pre-market cannot be read simply does not
-    trade today, because confirmation is required and absent confirmation is not confirmation.
-    """
-    reader = (context.extra or {}).get("premarket")
-    if reader is None:
-        return None
-    try:
-        return reader(symbol)
-    except Exception as exc:
-        logger.warning("Options Maxxing could not read pre-market for %s: %s", symbol, exc)
-        return None
 
 
 def _pick_contract(context, symbol, direction, session, cfg, spot=0.0, annual_volatility=0.0):
@@ -946,15 +925,6 @@ def _split_sessions(intraday, market_day: str):
     frame["minute"] = stamps.dt.hour * 60 + stamps.dt.minute
     today_key = date.fromisoformat(market_day)
     return frame[frame["day"] < today_key], frame[frame["day"] == today_key]
-
-
-def _previous_close(history) -> float:
-    """The last print of the most recent completed session, for the gap."""
-    if history is None or history.empty:
-        return 0.0
-    last_day = history["day"].max()
-    session = history[history["day"] == last_day].sort_values("ts")
-    return float(session.iloc[-1]["close"]) if len(session) else 0.0
 
 
 def _held_exit_target(intraday, session, cfg, underlying_now: float, daily,

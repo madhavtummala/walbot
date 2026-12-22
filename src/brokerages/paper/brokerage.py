@@ -370,9 +370,6 @@ class PaperBrokerage(BaseBrokerage):
         rows.sort(key=lambda row: abs(row["market_value"]), reverse=True)
         return {**self.get_account_state(), "rows": rows}
 
-    def cancel_all_orders(self) -> None:
-        """No-op: paper orders fill immediately, so nothing is ever open."""
-
     def get_marks(self, symbols) -> Dict[str, float]:
         """The book's own marks, which ``mark_prices`` keeps current."""
         prices = self.state.get("prices", {})

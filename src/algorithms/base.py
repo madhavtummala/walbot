@@ -96,13 +96,6 @@ def _summary_from(plan: AlgorithmPlan, rows: List[SignalRow]) -> List[Dict[str, 
     for label, action in (("Entering", ACTION_ENTER), ("Exiting", ACTION_EXIT), ("Blocked", ACTION_BLOCKED)):
         if counts[action]:
             summary.append({"label": label, "value": str(counts[action])})
-    # Only when the algorithm actually reads sentiment, not unconditionally.
-    if "market_sentiment" in plan.metadata:
-        market_sentiment = plan.metadata["market_sentiment"]
-        summary.append({
-            "label": "Sentiment",
-            "value": "No recent records" if not market_sentiment else f"{float(market_sentiment):+.2f}",
-        })
     summary.append({"label": "Universe", "value": str(len(rows))})
     return summary
 

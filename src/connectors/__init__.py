@@ -1,4 +1,4 @@
-"""Data connectors: market bars, quotes, headline sentiment, distributions.
+"""Data connectors: market bars, quotes, distributions.
 
 Names are resolved on attribute access rather than at import. Importing this package used to
 pull in every provider's third-party dependency -- yfinance, alpaca-py, the HTTP stack -- for
@@ -22,16 +22,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from .registry import register_market_provider, register_news_fetcher  # noqa: F401 - re-exported below
-
 #: Public name -> the module that defines it. Kept explicit rather than star-imported so the
 #: package's surface is legible in one place and a typo is an error rather than a silent miss.
 _EXPORTS = {
     "EOD_MARKET_CATEGORY": "src.connectors.sources",
     "INTRADAY_MARKET_CATEGORY": "src.connectors.sources",
-    "INTRADAY_CACHE_TTL_SECONDS": "src.connectors.cache",
     "MARKET_CATEGORY": "src.connectors.sources",
-    "NEWS_CATEGORY": "src.connectors.sources",
     "ProviderRateLimited": "src.connectors.sources",
     "ProviderUnavailable": "src.connectors.sources",
     "bars_for_minutes": "src.connectors.grid",
@@ -39,17 +35,12 @@ _EXPORTS = {
     "resolve_bar_minutes": "src.connectors.grid",
     "MARKET_DATA": "src.connectors.registry",
     "market_provider": "src.connectors.registry",
-    "NEWS_FETCHERS": "src.connectors.service",
     "append_latest_quotes_to_bars": "src.connectors.service",
     "fetch_eod_market_bars": "src.connectors.service",
     "fetch_market_history": "src.connectors.service",
     "load_current_prices": "src.connectors.service",
     "load_latest_prices": "src.connectors.service",
     "prices_from_store": "src.connectors.service",
-    "fetch_latest_news_sentiment": "src.connectors.service",
-    "ensure_stream": "src.connectors.streaming",
-    "stream_status": "src.connectors.streaming",
-    "stream_store": "src.connectors.streaming",
     "Schwab": "src.connectors.market.schwab",
 }
 
@@ -67,7 +58,4 @@ def __dir__() -> list[str]:
     return sorted(set(globals()) | set(_EXPORTS))
 
 
-__all__ = sorted(
-    set(_EXPORTS)
-    | {"register_market_provider", "register_news_fetcher"}
-)
+__all__ = sorted(_EXPORTS)

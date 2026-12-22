@@ -37,46 +37,6 @@ def _normalize_quote(provider: str, symbol: str, price: Any, raw: Any, timestamp
     }
 
 
-def _records_to_bars(records: Any) -> pd.DataFrame:
-    if not records:
-        return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume", "adjusted_close"])
-    df = pd.DataFrame.from_records(records)
-    if df.empty:
-        return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume", "adjusted_close"])
-    df["timestamp"] = pd.to_datetime(df.get("timestamp"), utc=True, errors="coerce")
-    for column in ("open", "high", "low", "close", "volume", "adjusted_close"):
-        if column not in df.columns:
-            df[column] = df["close"] if column == "adjusted_close" else 0.0
-        df[column] = pd.to_numeric(df.get(column), errors="coerce")
-    df["adjusted_close"] = df["adjusted_close"].fillna(df["close"])
-    return (
-        df.dropna(subset=["timestamp", "open", "high", "low", "close"])
-        [["timestamp", "open", "high", "low", "close", "volume", "adjusted_close"]]
-        .sort_values("timestamp")
-        .drop_duplicates(subset=["timestamp"], keep="last")
-        .reset_index(drop=True)
-    )
-
-
-def _news_record(provider: str, symbol: str, timestamp: Any, title: str, url: str, sentiment: Any, raw: Any) -> dict[str, Any]:
-    parsed_timestamp = pd.to_datetime(timestamp, utc=True, errors="coerce")
-    if pd.isna(parsed_timestamp):
-        parsed_timestamp = pd.Timestamp.now(tz="UTC")
-    sentiment_value = json_number(sentiment)
-    sentiment_value = 0.0 if sentiment_value is None else max(-1.0, min(1.0, sentiment_value))
-    return {
-        "timestamp": parsed_timestamp.isoformat(),
-        "symbol": symbol.upper(),
-        "mentions": 1.0,
-        "sentiment": sentiment_value,
-        "social_score": sentiment_value,
-        "provider": provider,
-        "title": title,
-        "url": url,
-        "raw": raw,
-    }
-
-
 def normalize_intraday_frame(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or df.empty:
         return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume", "adjusted_close"])

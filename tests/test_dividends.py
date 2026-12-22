@@ -295,7 +295,6 @@ def test_a_brokerage_reports_no_income_rather_than_failing() -> None:
         def get_account_state(self): return {}
         def get_positions(self): return {}
         def submit_order(self, request): return {}
-        def cancel_all_orders(self): return None
 
     assert _Minimal().get_dividend_activity() == []
 

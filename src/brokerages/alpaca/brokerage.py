@@ -23,10 +23,6 @@ class AlpacaBrokerage(BaseBrokerage):
     supports_fractional_shares = True
     supports_options = True
 
-    #: Alpaca rejects OCO/bracket orders on options; a bracket must be split into two
-    #: independent orders. See ``broker_supports_oco``.
-    supports_oco = False
-
     def __init__(self, config: Dict[str, Any]):
         super().__init__(config)
         self.client = create_trading_client(config)
@@ -157,9 +153,6 @@ class AlpacaBrokerage(BaseBrokerage):
             order_id, order_data=build_replace_request(request)
         )
         return _order_result(order)
-
-    def cancel_all_orders(self) -> None:
-        self.client.cancel_orders()
 
     def validate_short_sale_feasibility(
         self, symbol: str, quantity: int, target_shares: int, latest_price: float

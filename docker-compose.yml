@@ -12,7 +12,7 @@ services:
     pull_policy: ${WALBOT_PULL_POLICY:-always}
 
     # Compose reads .env for ${...} substitution only, so credentials have to be handed to the
-    # container explicitly. Alpaca, Alpha Vantage and Schwab all come from here.
+    # container explicitly. Alpaca and Schwab both come from here.
     env_file:
       - .env
 
@@ -27,7 +27,7 @@ services:
 
     ports:
       # Loopback by default: nothing here authenticates, so it must not be reachable around
-      # the reverse proxy on the host's LAN address. See Caddyfile.sample.
+      # the reverse proxy on the host's LAN address.
       - "${WALBOT_BIND:-127.0.0.1}:${WALBOT_PORT:-9090}:8000"
       - "${WALBOT_BIND:-127.0.0.1}:${WALBOT_MCP_PORT:-9091}:8001"
 
@@ -43,6 +43,28 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 3
+
+  # Optional: renews the Schwab approval before it expires. See "Automatic renewal" in the README.
+  #
+  #   docker compose --profile schwab-token-renew up -d
+  schwab-token-renew:
+    profiles: ["schwab-token-renew"]
+    image: ghcr.io/madhavtummala/schwab-token-renew:latest
+    container_name: schwab-token-renew
+    restart: unless-stopped
+    # SCHWAB_USER and SCHWAB_PASSWORD only. Walbot has no use for them, so they stay out of its .env.
+    env_file:
+      - path: ./schwab-token-renew/login.env
+        required: false
+    # The browser view. Nothing listens here except during a login someone is watching.
+    ports:
+      - "6080:6080"
+    # Kept so Schwab sees the same device each week. Also remembers the last login attempt.
+    volumes:
+      - ./schwab-token-renew/browser_profile:/browser_profile
+    # Lets Chrome build its own sandbox, which Docker's default rules prevent.
+    security_opt:
+      - seccomp=unconfined
 
 # When Caddy runs as a container on the same host, put both on one network and let it reach
 # walbot by name: drop the ports block above and point the site block at walbot:8000.

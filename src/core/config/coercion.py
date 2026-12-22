@@ -34,11 +34,11 @@ def _normalize_keyed_items(value: Any) -> dict[str, dict[str, Any]]:
 def _normalize_data_sources(raw: dict[str, Any]) -> dict[str, Any]:
     if not raw:
         return {}
-    sources = raw.get("data_sources", raw.get("connectors", raw))
+    sources = raw.get("data_sources", {})
     if not isinstance(sources, dict):
         return {}
     normalized: dict[str, Any] = {}
-    for category in ("market_data", "intraday_market_data", "eod_market_data", "interday_market_data", "streaming_market_data", "news_sentiment", "sentiment_data", "dividends"):
+    for category in ("market_data", "intraday_market_data", "eod_market_data", "dividends"):
         section = sources.get(category, {})
         if not isinstance(section, dict):
             normalized[category] = {"provider_order": [], "providers": {}}
@@ -53,10 +53,6 @@ def _normalize_data_sources(raw: dict[str, Any]) -> dict[str, Any]:
         normalized["eod_market_data"] = dict(normalized["market_data"])
     if not normalized["market_data"]["providers"] and normalized["eod_market_data"]["providers"]:
         normalized["market_data"] = dict(normalized["eod_market_data"])
-    if not normalized["sentiment_data"]["providers"] and normalized["news_sentiment"]["providers"]:
-        normalized["sentiment_data"] = dict(normalized["news_sentiment"])
-    if not normalized["news_sentiment"]["providers"] and normalized["sentiment_data"]["providers"]:
-        normalized["news_sentiment"] = dict(normalized["sentiment_data"])
     return normalized
 
 
@@ -70,12 +66,6 @@ def _provider_credential(
 ) -> str:
     providers = _section(_section(data_sources, category), "providers")
     return direct_or_env(_section(providers, provider), key, env_key, fallback_env)
-
-
-def _provider_secret(data_sources: dict[str, Any], category: str, provider: str, fallback_env: str = "") -> str:
-    return _provider_credential(data_sources, category, provider, "api_key", "api_key_env", fallback_env)
-
-
 
 
 def _config_value(section: dict[str, Any], key: str, env_name: str, default: Any) -> Any:
@@ -145,12 +135,12 @@ def _as_list(value: Any, default: list[str]) -> list[str]:
 def _algorithm_sections(raw_algorithms_config: dict[str, Any]) -> dict[str, dict[str, Any]]:
     sections: dict[str, dict[str, Any]] = {}
     if raw_algorithms_config:
-        external = _section(raw_algorithms_config, "algorithms") or raw_algorithms_config
+        external = _section(raw_algorithms_config, "algorithms")
         sections.update(
             {
                 str(key): value
                 for key, value in external.items()
-                if isinstance(value, dict) and key not in {"algorithm_bot", "runtime"}
+                if isinstance(value, dict)
             }
         )
     return sections

@@ -11,7 +11,6 @@ import logging
 import urllib.error
 import urllib.parse
 import urllib.request
-from base64 import b64encode
 from typing import Any
 
 from ..data.provider_cache import record_provider_limited, record_provider_success
@@ -58,11 +57,6 @@ def _looks_limited(payload: Any) -> bool:
     text = json.dumps(payload).lower() if isinstance(payload, (dict, list)) else str(payload).lower()
     markers = ("rate limit", "rate-limit", "too many requests", "quota", "api call frequency", "limit reached")
     return any(marker in text for marker in markers)
-
-
-def _basic_auth_header(username: str, password: str) -> dict[str, str]:
-    token = b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
-    return {"Authorization": f"Basic {token}", "Accept": "application/json"}
 
 
 def _bearer_auth_header(token: str) -> dict[str, str]:

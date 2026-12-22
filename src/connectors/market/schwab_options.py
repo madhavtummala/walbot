@@ -237,12 +237,6 @@ def _contract_from_row(
     )
 
 
-#: Schwab's "not computed" sentinel. It appears on every greek and on implied volatility when the
-#: chain is served outside the hours it calculates them, and it is a *number* -- so it flows
-#: through arithmetic untouched unless it is caught here. Left alone it made every contract look
-#: like delta -999, which put nothing inside any delta band and reported as "no strike in band":
-#: a gate pointing at the wrong setting entirely.
-GREEK_UNAVAILABLE = -999.0
 
 
 def _greek(value: Any, *, limit: float) -> float:

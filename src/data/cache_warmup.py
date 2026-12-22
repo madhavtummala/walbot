@@ -106,7 +106,7 @@ def _parse_date_range(
 
 
 def _eod_timezone(provider: str) -> ZoneInfo:
-    return ZoneInfo("UTC") if provider.lower() in {"yfinance", "finnhub"} else EOD_TIMEZONE
+    return ZoneInfo("UTC") if provider.lower() == "yfinance" else EOD_TIMEZONE
 
 
 def _range_lookbacks(

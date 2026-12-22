@@ -4,9 +4,6 @@ Schwab's ``pricehistory`` takes a fixed set of minute frequencies and 400s on an
 :data:`~src.connectors.grid.PROVIDER_BAR_MINUTES` snaps a request to the nearest grid it serves
 rather than letting it fail. With horizons stated in market minutes, a coarser bar still answers
 the question.
-
-The realtime stream is separate -- see ``market/schwab_stream.py``. This module is the REST
-fallback that answers when the stream is not running.
 """
 
 from __future__ import annotations

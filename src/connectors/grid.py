@@ -25,7 +25,6 @@ SCHWAB_MINUTE_FREQUENCIES = frozenset({1, 5, 10, 15, 30})
 PROVIDER_BAR_MINUTES: dict[str, tuple[int, ...]] = {
     "schwab": tuple(sorted(SCHWAB_MINUTE_FREQUENCIES)),
     "alpaca": (1, 5, 15, 30, 60),
-    "finnhub": (1, 5, 15, 30, 60),
     "yfinance": (15, 30, 60),
 }
 

@@ -23,14 +23,12 @@ from src.api.api_payloads import (
     complete_schwab_auth_payload,
     controls_payload,
     recommend_universe_payload,
-    refresh_social_payload,
     save_controls_payload,
     delete_account_payload,
     save_account_payload,
     save_algorithm_config_payload,
     schwab_auth_payload,
     positions_payload,
-    social_payload,
     start_schwab_auth_payload,
     status_payload,
     strategy_signals_payload,
@@ -120,11 +118,6 @@ def save_controls(body: dict[str, Any]) -> dict[str, Any]:
     return save_controls_payload(body)
 
 
-@app.get("/api/social")
-def social(limit: int = Query(default=250, ge=1, le=5000)) -> dict[str, Any]:
-    return social_payload(limit=limit)
-
-
 @app.get("/api/strategy-signals")
 def strategy_signals(
     strategy: str = Query(default=DEFAULT_STRATEGY_ID, max_length=80),
@@ -143,11 +136,6 @@ def strategy_signals(
         account_id=account_id,
         body={"refresh": refresh},
     )
-
-
-@app.post("/api/refresh-social")
-def refresh_social(body: dict[str, Any]) -> dict[str, Any]:
-    return refresh_social_payload(body)
 
 
 @app.post("/api/backtest")

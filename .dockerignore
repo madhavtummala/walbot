@@ -20,3 +20,4 @@ data/*
 tests/
 tradable_universe.csv
 README.md
+/schwab-token-renew/

@@ -12,7 +12,7 @@ from datetime import datetime
 import pytest
 
 from src.core import bot_runtime as bot_runtime
-from src.core.cron import GRACE_MINUTES, CronError, cron_fire_key, describe_cron, parse_cron
+from src.core.cron import GRACE_MINUTES, CronError, cron_fire_key, parse_cron
 
 MARKET_TZ = bot_runtime.MARKET_TZ
 
@@ -249,18 +249,6 @@ def test_runtime_has_no_dca_loop_of_its_own() -> None:
 # --------------------------------------------------------------------------------------
 # Rendering
 # --------------------------------------------------------------------------------------
-
-
-def test_describe_cron_reads_the_common_shapes_back_in_words() -> None:
-    assert describe_cron(parse_cron("0 11 * * 1-5")) == "Weekdays at 11:00"
-    assert describe_cron(parse_cron("0 11,15 * * 1-5")) == "Weekdays at 11:00, 15:00"
-    assert describe_cron(parse_cron("*/15 9-15 * * 1-5")).startswith("Weekdays, every 15m")
-    assert describe_cron(parse_cron("30 9 * * 1")) == "Mondays at 09:30"
-
-
-def test_describe_cron_falls_back_to_the_expression_it_cannot_summarise() -> None:
-    """Better than prose that quietly drops a field it did not know how to say."""
-    assert describe_cron(parse_cron("0 0 1 * *")) == "0 0 1 * *"
 
 
 # --------------------------------------------------------------------------------------

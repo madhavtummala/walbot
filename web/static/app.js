@@ -1412,10 +1412,6 @@ async function applyUniverseProposal() {
   }
 }
 
-function isSignalsPayload(payload) {
-  return Boolean(payload && typeof payload === "object" && Array.isArray(payload.rows));
-}
-
 //: Live signals, cached exactly like a backtest: the tab opens on the stored snapshot, and the
 //: visit itself asks for a newer one. ``cold`` -- an explicit reload -- drops the snapshot
 //: first, so the tab falls to its skeleton and fills with a run started for this visit.
@@ -1466,17 +1462,6 @@ const ACTION_STYLE = {
 
 function actionStyle(action) {
   return ACTION_STYLE[action] || ACTION_STYLE.idle;
-}
-
-//: A price that is not a live print gets an age badge, so a stored-bar fallback can never read
-//: as a fresh quote. Live prices (price_current true) stay unbadged.
-function priceAgeBadge(row) {
-  if (row.price_current !== false || !row.price_time) return "";
-  const fetched = Date.parse(row.price_time);
-  if (Number.isNaN(fetched)) return "";
-  const ageMinutes = Math.max(0, Math.round((Date.now() - fetched) / 60000));
-  const ageText = ageMinutes >= 1440 ? `${Math.round(ageMinutes / 1440)}d` : ageMinutes >= 60 ? `${Math.round(ageMinutes / 60)}h` : `${ageMinutes}m`;
-  return ` <span class="tableNote" title="Not a live print — closest stored price">(${escapeHtml(ageText)} old)</span>`;
 }
 
 //: The gate strip: one pip per check, in the order the algorithm applied them. Filled is a pass,
@@ -3452,15 +3437,6 @@ async function toggleDeployment(strategyKey) {
   const deployment = deploymentFor(strategyKey);
   if (!deployment) return;
   deployment.enabled = !deployment.enabled;
-  await saveDeployments();
-}
-
-async function removeDeployment(strategyKey) {
-  // Undeploying is how an algorithm stops trading entirely; there is no floor to keep, since
-  // an account with nothing deployed is a perfectly ordinary state.
-  state.controls.deployments = deployments().filter(
-    (deployment) => deployment.algorithm !== strategyKey,
-  );
   await saveDeployments();
 }
 

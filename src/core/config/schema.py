@@ -11,8 +11,8 @@ from typing import Any
 from ...data.universe import load_tradable_names
 
 from ...common.config_utils import direct_or_env
-from .coercion import _algorithm_sections, _config_value, _normalize_data_sources, _parse_symbols, _provider_credential, _provider_secret, _section, _str_to_bool, reader
-from .defaults import ALGORITHM_EQUITY_CAP, ALPACA_BASE_URL, ALPACA_DATA_FEED, ALPHA_VANTAGE_MAX_SYMBOLS, ALPHA_VANTAGE_NEWS_CSV, ALPHA_VANTAGE_NEWS_LIMIT, ALPHA_VANTAGE_NEWS_LOOKBACK_DAYS, ALPHA_VANTAGE_REQUEST_DELAY_SECONDS, BACKTEST_STARTING_EQUITY, CASH_BUFFER, CASH_EQUIVALENTS, DEFAULT_STRATEGY_ID, DIVIDEND_PROVIDER_ORDER, EOD_MARKET_DATA_PROVIDER_ORDER, HISTORY_EXTRA_BUFFER_DAYS, INTRADAY_MARKET_DATA_PROVIDER_ORDER, KILL_SWITCH, MARKET_DATA_BAR_MINUTES, MARKET_DATA_CACHE_TTL_SECONDS, MARKET_DATA_PROVIDER_ORDER, MAX_PORTFOLIO_EXPOSURE, MAX_WEIGHT_PER_SYMBOL, MIN_TRADE_DOLLARS, MOMENTUM_LOOKBACK_DAYS, NEWS_SENTIMENT_CACHE_TTL_SECONDS, NEWS_SENTIMENT_PROVIDER_ORDER, REBALANCE_THRESHOLD, SYMBOLS, TRADABLES_CSV, TRANSACTION_COST_BPS, UNNAMED_ACCOUNT_ID
+from .coercion import _algorithm_sections, _config_value, _normalize_data_sources, _parse_symbols, _provider_credential, _section, _str_to_bool, reader
+from .defaults import ALGORITHM_EQUITY_CAP, ALPACA_BASE_URL, ALPACA_DATA_FEED, BACKTEST_STARTING_EQUITY, CASH_BUFFER, CASH_EQUIVALENTS, DEFAULT_STRATEGY_ID, DIVIDEND_PROVIDER_ORDER, EOD_MARKET_DATA_PROVIDER_ORDER, INTRADAY_MARKET_DATA_PROVIDER_ORDER, KILL_SWITCH, MARKET_DATA_BAR_MINUTES, MARKET_DATA_CACHE_TTL_SECONDS, MARKET_DATA_PROVIDER_ORDER, MAX_PORTFOLIO_EXPOSURE, MAX_WEIGHT_PER_SYMBOL, MIN_TRADE_DOLLARS, MOMENTUM_LOOKBACK_DAYS, REBALANCE_THRESHOLD, SYMBOLS, TRADABLES_CSV, TRANSACTION_COST_BPS, UNNAMED_ACCOUNT_ID
 from .yaml_io import load_config_document
 
 from .accounts import UnknownAccountError, _normalize_accounts_config
@@ -51,30 +51,15 @@ class Config:
     # Must byte-for-byte match a callback URL registered on the Schwab developer app.
     schwab_callback_url: str = ""
     paper_starting_cash: float = 100_000.0
-    history_extra_buffer_days: int = HISTORY_EXTRA_BUFFER_DAYS
-    social_trends_csv: str = ALPHA_VANTAGE_NEWS_CSV
     tradables_csv: str = TRADABLES_CSV
-    alpha_vantage_api_key: str = ""
-    alpha_vantage_news_csv: str = ALPHA_VANTAGE_NEWS_CSV
-    alpha_vantage_news_lookback_days: int = ALPHA_VANTAGE_NEWS_LOOKBACK_DAYS
-    alpha_vantage_news_limit: int = ALPHA_VANTAGE_NEWS_LIMIT
-    alpha_vantage_max_symbols: int = ALPHA_VANTAGE_MAX_SYMBOLS
-    alpha_vantage_request_delay_seconds: float = ALPHA_VANTAGE_REQUEST_DELAY_SECONDS
     account_options: list[dict[str, str]] = field(default_factory=list)
     algorithm_configs: dict[str, dict[str, Any]] = field(default_factory=dict)
     market_data_provider_order: list[str] = field(default_factory=lambda: list(MARKET_DATA_PROVIDER_ORDER))
     intraday_market_data_provider_order: list[str] = field(default_factory=lambda: list(INTRADAY_MARKET_DATA_PROVIDER_ORDER))
     eod_market_data_provider_order: list[str] = field(default_factory=lambda: list(EOD_MARKET_DATA_PROVIDER_ORDER))
-    # Streaming is opt-in per deployment: an empty order means no websocket is ever opened
-    # and every price path behaves exactly as before.
-    streaming_market_data_provider_order: list[str] = field(default_factory=list)
-    news_sentiment_provider_order: list[str] = field(default_factory=lambda: list(NEWS_SENTIMENT_PROVIDER_ORDER))
-    sentiment_data_provider_order: list[str] = field(default_factory=lambda: list(NEWS_SENTIMENT_PROVIDER_ORDER))
     dividend_provider_order: list[str] = field(default_factory=lambda: list(DIVIDEND_PROVIDER_ORDER))
     market_data_bar_minutes: int = MARKET_DATA_BAR_MINUTES
     market_data_cache_ttl_seconds: int = MARKET_DATA_CACHE_TTL_SECONDS
-    news_sentiment_cache_ttl_seconds: int = NEWS_SENTIMENT_CACHE_TTL_SECONDS
-    sentiment_data_cache_ttl_seconds: int = NEWS_SENTIMENT_CACHE_TTL_SECONDS
     data_source_configs: dict[str, Any] = field(default_factory=dict)
 
 
@@ -100,30 +85,19 @@ def get_config(account_id: str | None = None, strategy_id: str | None = None) ->
 
     selected_strategy_id = canonical_algorithm_id(str(strategy_id or DEFAULT_STRATEGY_ID))
     algorithm = _section(algorithm_configs, selected_strategy_id)
-    algorithm_bot = _section(document, "algorithm_bot")
-    runtime = _section(document, "runtime")
-    social = _section(document, "social")
-    alpha_vantage = _section(document, "alpha_vantage")
     data_sources = _normalize_data_sources(document)
     market_sources = _section(data_sources, "market_data")
     intraday_market_sources = _section(data_sources, "intraday_market_data")
     eod_market_sources = _section(data_sources, "eod_market_data")
-    streaming_market_sources = _section(data_sources, "streaming_market_data")
-    news_sources = _section(data_sources, "news_sentiment")
     dividend_sources = _section(data_sources, "dividends")
-    sentiment_sources = _section(data_sources, "sentiment_data")
 
     # One reader per section. See ``coercion.reader``.
     read_account_config = reader(account_config)
     read_algorithm = reader(algorithm)
-    read_alpha_vantage = reader(alpha_vantage)
     read_dividend_sources = reader(dividend_sources)
     read_eod_market_sources = reader(eod_market_sources)
-    read_streaming_sources = reader(streaming_market_sources)
     read_intraday_market_sources = reader(intraday_market_sources)
     read_market_sources = reader(market_sources)
-    read_news_sources = reader(news_sources)
-    read_sentiment_sources = reader(sentiment_sources)
 
     # Env only: a deployment-level kill switch, not a dashboard control.
     kill_switch = _str_to_bool(os.getenv("KILL_SWITCH"), KILL_SWITCH)
@@ -154,7 +128,7 @@ def get_config(account_id: str | None = None, strategy_id: str | None = None) ->
             universe,
             "master_list",
             "TRADABLES_CSV",
-            universe.get("tradables_csv", TRADABLES_CSV),
+            TRADABLES_CSV,
         )
     )
     yaml_symbols = universe.get("symbols")
@@ -169,17 +143,10 @@ def get_config(account_id: str | None = None, strategy_id: str | None = None) ->
             symbols = [symbol for symbol in symbols if symbol in tradable_names]
     if not symbols:
         raise ValueError("Configured trading universe must include at least one symbol.")
-    alpha_vantage_api_key = (
-        direct_or_env(alpha_vantage, "api_key", "api_key_env", "ALPHA_VANTAGE_API_KEY")
-        or _provider_secret(data_sources, "market_data", "alpha_vantage", "ALPHA_VANTAGE_API_KEY")
-        or _provider_secret(data_sources, "news_sentiment", "alpha_vantage", "ALPHA_VANTAGE_API_KEY")
-    )
     account_options = [
         {"id": str(key), "label": str(_section(account_items, str(key)).get("label") or key)}
         for key in account_items
     ]
-    alpha_vantage_news_csv = str(_config_value(alpha_vantage, "news_csv", "ALPHA_VANTAGE_NEWS_CSV", ALPHA_VANTAGE_NEWS_CSV))
-    social_trends_csv = str(social.get("trends_csv") or alpha_vantage_news_csv)
 
     return Config(
         account_id=selected_account_id,
@@ -213,27 +180,14 @@ def get_config(account_id: str | None = None, strategy_id: str | None = None) ->
         # Only consulted when a book is first created; resizing an existing one is a
         # state-store edit, not a config change.
         paper_starting_cash=float(read_account_config("paper_starting_cash", 100_000.0)),
-        history_extra_buffer_days=read_algorithm("history_extra_buffer_days", HISTORY_EXTRA_BUFFER_DAYS),
-        social_trends_csv=social_trends_csv,
         tradables_csv=tradables_csv,
-        alpha_vantage_api_key=alpha_vantage_api_key,
-        alpha_vantage_news_csv=alpha_vantage_news_csv,
-        alpha_vantage_news_lookback_days=read_alpha_vantage("news_lookback_days", ALPHA_VANTAGE_NEWS_LOOKBACK_DAYS, env="ALPHA_VANTAGE_NEWS_LOOKBACK_DAYS"),
-        alpha_vantage_news_limit=read_alpha_vantage("news_limit", ALPHA_VANTAGE_NEWS_LIMIT, env="ALPHA_VANTAGE_NEWS_LIMIT"),
-        alpha_vantage_max_symbols=read_alpha_vantage("max_symbols", ALPHA_VANTAGE_MAX_SYMBOLS, env="ALPHA_VANTAGE_MAX_SYMBOLS"),
-        alpha_vantage_request_delay_seconds=read_alpha_vantage("request_delay_seconds", ALPHA_VANTAGE_REQUEST_DELAY_SECONDS, env="ALPHA_VANTAGE_REQUEST_DELAY_SECONDS"),
         account_options=account_options,
         algorithm_configs=algorithm_configs,
         market_data_provider_order=read_market_sources("provider_order", MARKET_DATA_PROVIDER_ORDER, env="MARKET_DATA_PROVIDER_ORDER"),
         intraday_market_data_provider_order=read_intraday_market_sources("provider_order", INTRADAY_MARKET_DATA_PROVIDER_ORDER, env="INTRADAY_MARKET_DATA_PROVIDER_ORDER"),
         eod_market_data_provider_order=read_eod_market_sources("provider_order", EOD_MARKET_DATA_PROVIDER_ORDER, env="EOD_MARKET_DATA_PROVIDER_ORDER"),
-        streaming_market_data_provider_order=read_streaming_sources("provider_order", [], env="STREAMING_MARKET_DATA_PROVIDER_ORDER"),
-        news_sentiment_provider_order=read_news_sources("provider_order", NEWS_SENTIMENT_PROVIDER_ORDER, env="NEWS_SENTIMENT_PROVIDER_ORDER"),
-        sentiment_data_provider_order=read_sentiment_sources("provider_order", NEWS_SENTIMENT_PROVIDER_ORDER, env="SENTIMENT_DATA_PROVIDER_ORDER"),
         dividend_provider_order=read_dividend_sources("provider_order", DIVIDEND_PROVIDER_ORDER, env="DIVIDEND_PROVIDER_ORDER"),
         market_data_bar_minutes=read_intraday_market_sources("bar_minutes", MARKET_DATA_BAR_MINUTES, env="MARKET_DATA_BAR_MINUTES"),
         market_data_cache_ttl_seconds=read_market_sources("cache_ttl_seconds", MARKET_DATA_CACHE_TTL_SECONDS, env="MARKET_DATA_CACHE_TTL_SECONDS"),
-        news_sentiment_cache_ttl_seconds=read_news_sources("cache_ttl_seconds", NEWS_SENTIMENT_CACHE_TTL_SECONDS, env="NEWS_SENTIMENT_CACHE_TTL_SECONDS"),
-        sentiment_data_cache_ttl_seconds=read_sentiment_sources("cache_ttl_seconds", NEWS_SENTIMENT_CACHE_TTL_SECONDS, env="SENTIMENT_DATA_CACHE_TTL_SECONDS"),
         data_source_configs=data_sources,
     )

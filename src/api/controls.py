@@ -231,7 +231,7 @@ def save_controls(controls: dict[str, Any], path: str | None = None) -> dict[str
         document = load_config_document(path)
         sections = document.get("algorithms") if isinstance(document.get("algorithms"), dict) else document
         for algorithm, section in sections.items():
-            if not isinstance(section, dict) or algorithm in {"algorithm_bot", "runtime"}:
+            if not isinstance(section, dict):
                 continue
             deployment = deployed.pop(str(algorithm), None)
             if deployment is None:

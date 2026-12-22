@@ -18,15 +18,11 @@ logger = logging.getLogger(__name__)
 MARKET_CATEGORY = "market_data"
 INTRADAY_MARKET_CATEGORY = "intraday_market_data"
 EOD_MARKET_CATEGORY = "eod_market_data"
-NEWS_CATEGORY = "news_sentiment"
-SENTIMENT_CATEGORY = "sentiment_data"
 EXTERNAL_AUTH_PROVIDERS = {"alpaca", "schwab"}
 
 _CATEGORY_ALIASES = {
     MARKET_CATEGORY: (MARKET_CATEGORY, EOD_MARKET_CATEGORY),
     EOD_MARKET_CATEGORY: (EOD_MARKET_CATEGORY, MARKET_CATEGORY),
-    NEWS_CATEGORY: (NEWS_CATEGORY, SENTIMENT_CATEGORY),
-    SENTIMENT_CATEGORY: (SENTIMENT_CATEGORY, NEWS_CATEGORY),
     INTRADAY_MARKET_CATEGORY: (INTRADAY_MARKET_CATEGORY, EOD_MARKET_CATEGORY, MARKET_CATEGORY),
 }
 
@@ -94,13 +90,7 @@ def _fallback_suffix(next_provider: str) -> str:
 
 def _api_key(config: Config, category: str, provider: str) -> str:
     provider_config = _provider_config(config, category, provider)
-    defaults = {
-        "finnhub": "FINNHUB_API_KEY",
-        "alpha_vantage": "ALPHA_VANTAGE_API_KEY",
-        "marketaux": "MARKETAUX_API_KEY",
-        "newsapi": "NEWSAPI_API_KEY",
-    }
-    env_name = str(provider_config.get("api_key_env") or defaults.get(provider, "")).strip()
+    env_name = str(provider_config.get("api_key_env") or "").strip()
     configured_key = str(provider_config.get("api_key") or "").strip()
     return os.getenv(env_name, configured_key).strip() if env_name else configured_key
 

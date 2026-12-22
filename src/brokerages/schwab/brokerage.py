@@ -306,9 +306,6 @@ class SchwabBrokerage(BaseBrokerage):
 
     supports_fractional_shares = False
     supports_options = True
-    #: Schwab holds the OCO pair itself, via ``orderStrategyType``, so a bracket is one order and
-    #: the venue owns the "never both" invariant.
-    supports_oco = True
     #: The Trader API has no paper endpoint: an account reached through it is a real one.
     is_paper = False
 
@@ -700,11 +697,6 @@ class SchwabBrokerage(BaseBrokerage):
             "symbol": request.symbol.upper(),
             "qty": int(request.quantity),
         }
-
-    def cancel_all_orders(self) -> None:
-        for order in self.get_orders("WORKING"):
-            if order.get("order_id"):
-                self.cancel_order(str(order["order_id"]))
 
     def is_market_open(self) -> bool:
         """Whether the equity market is open, per ``/marketdata/v1/markets``.

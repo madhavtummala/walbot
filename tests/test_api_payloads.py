@@ -90,7 +90,6 @@ def test_status_payload_redacts_secret_values() -> None:
 
     assert isinstance(payload["config"]["alpaca_api_key"], bool)
     assert isinstance(payload["config"]["alpaca_api_secret"], bool)
-    assert isinstance(payload["config"]["alpha_vantage_api_key"], bool)
 
 
 def test_universe_payload_returns_configured_rows() -> None:
@@ -338,7 +337,7 @@ def test_backtest_response_explains_profit_loss_breakdown() -> None:
 
 def test_history_backtest_reads_configured_provider_order(monkeypatch) -> None:
     calls = []
-    config = Config(intraday_market_data_provider_order=["finnhub", "yfinance"])
+    config = Config(intraday_market_data_provider_order=["schwab", "yfinance"])
     # Two sessions of 15-minute bars ending at the signal date, which covers the window asked
     # for below and so stops the walk before it reaches the all-providers read.
     covering = pd.DataFrame(
@@ -355,7 +354,7 @@ def test_history_backtest_reads_configured_provider_order(monkeypatch) -> None:
 
     def fake_read_history(symbol, *, lookback_minutes, end, provider=None, **kwargs):
         calls.append((symbol, provider, lookback_minutes, end))
-        return pd.DataFrame() if provider == "finnhub" else covering
+        return pd.DataFrame() if provider == "schwab" else covering
 
     monkeypatch.setattr(replay_module, "read_history", fake_read_history)
 
@@ -374,7 +373,7 @@ def test_history_backtest_reads_configured_provider_order(monkeypatch) -> None:
     # still walks the configured order, and a provider with nothing to say falls through to
     # the next. The trailing ``None`` reads across all providers, which is only reached
     # because this fixture cannot cover the whole replay span from one of them.
-    assert [call[1] for call in calls] == ["finnhub", "yfinance", None]
+    assert [call[1] for call in calls] == ["schwab", "yfinance", None]
     # Falling back to a second provider still counts as covered.
     assert coverage.as_dict()["history_ratio"] == 1.0
     assert coverage.missing_symbols == set()

@@ -320,35 +320,6 @@ def get_historical_intraday_bars(
     return bars_by_symbol
 
 
-def submit_option_limit_order(
-    trading_client: TradingClient,
-    symbol: str,
-    side: str,
-    qty: int,
-    limit_price: float,
-    position_intent: str = "buy_to_open",
-    time_in_force: str = "day",
-):
-    if side.lower() not in {"buy", "sell"}:
-        raise ValueError("side must be 'buy' or 'sell'")
-    if qty <= 0:
-        raise ValueError("qty must be a positive integer")
-    if limit_price <= 0:
-        raise ValueError("limit_price must be positive")
-    intent = PositionIntent(position_intent)
-    tif = TimeInForce.GTC if time_in_force.lower() == "gtc" else TimeInForce.DAY
-    order = LimitOrderRequest(
-        symbol=symbol,
-        qty=qty,
-        side=OrderSide.BUY if side.lower() == "buy" else OrderSide.SELL,
-        type=OrderType.LIMIT,
-        time_in_force=tif,
-        limit_price=round(float(limit_price), 2),
-        position_intent=intent,
-    )
-    return trading_client.submit_order(order_data=order)
-
-
 #: Alpaca's own request class per order type. Each carries only the trigger fields its type
 #: allows, and rejects the others outright -- a ``price`` on a market order is an error rather
 #: than an ignored field.
@@ -381,7 +352,7 @@ def build_order_request(request: Any):
         raise ValueError("quantity must be positive")
     if request.strategy != "single":
         # Verified against the live API: Alpaca answers "complex orders not supported for options
-        # trading". The caller is expected to have asked ``supports_oco`` and split the bracket.
+        # trading". The caller has to split the bracket.
         raise NotImplementedError(
             f"Alpaca does not accept {request.strategy.upper()} orders on options; "
             "submit the legs separately"
