@@ -25,9 +25,9 @@ SYMBOLS: list[str] = [
 MOMENTUM_LOOKBACK_DAYS = 63
 MAX_WEIGHT_PER_SYMBOL = 0.25
 MAX_PORTFOLIO_EXPOSURE = 0.95
-#: Cash held back from the buying power an order batch is allowed to spend.
+#: Cash held back from the cash an order batch is allowed to spend.
 CASH_BUFFER = 0.02
-#: Holdings treated as cash; may be sold to fund a batch short of buying power.
+#: Holdings treated as cash; may be sold to fund a batch short of cash.
 #:
 #: **Order is liquidation preference** -- ``get_cash_equivalents`` walks this list front to back
 #: and stops once the shortfall is covered, so the first entry is sold first.

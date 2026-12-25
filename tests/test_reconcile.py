@@ -29,6 +29,15 @@ class FakeBrokerage:
         self.cancelled: list[str] = []
         self.replaced: list[tuple[str, OrderRequest]] = []
         self._next_id = 100
+        self.cash = 100_000.0
+        self.cash_equivalents: dict[str, dict[str, float]] = {}
+
+    def get_cash_equivalents(self) -> dict[str, dict[str, float]]:
+        return dict(self.cash_equivalents)
+
+    def get_account_state(self) -> dict[str, Any]:
+        # Buying power is deliberately huge: no bid may ever be justified by it.
+        return {"equity": 100_000.0, "cash": self.cash, "buying_power": 1_000_000.0}
 
     def get_orders(self, status: str = "WORKING", *, days: int = 60) -> list[dict[str, Any]]:
         return list(self.working)
@@ -350,3 +359,132 @@ def test_a_rejected_order_still_reports_the_price_it_asked_for() -> None:
     assert rejected["limit_price"] == 1.15
     assert rejected["order_type"] == "limit"
     assert "uncovered" in rejected["reason"]
+
+
+def test_a_bid_that_cash_cannot_cover_is_not_sent() -> None:
+    brokerage = FakeBrokerage()
+    brokerage.cash = 100.0
+
+    outcome = run(brokerage, [DesiredOrder(key="QQQM:entry", request=bid(1.15))])
+
+    assert brokerage.submitted == []
+    assert outcome["order_results"][0]["status"] == "rejected"
+    assert "without margin" in outcome["order_results"][0]["reason"]
+
+
+def test_two_bids_cannot_share_the_same_cash() -> None:
+    brokerage = FakeBrokerage()
+    brokerage.cash = 200.0
+
+    run(brokerage, [DesiredOrder(key="A:entry", request=bid(1.15)), DesiredOrder(key="B:entry", request=bid(1.15))])
+
+    assert len(brokerage.submitted) == 1
+
+
+def test_repricing_counts_the_new_cost_once_and_keeps_the_old_order_if_short() -> None:
+    order = [DesiredOrder(key="QQQM:entry", request=bid(1.50))]
+    state = {ORDER_IDS_KEY: {"QQQM:entry": "100"}}
+
+    funded = FakeBrokerage([working_bid("100", 1.15)])
+    funded.cash = 150.0
+    run(funded, order, state)
+    assert len(funded.replaced) == 1
+
+    short = FakeBrokerage([working_bid("100", 1.15)])
+    short.cash = 120.0
+    outcome = run(short, order, state)
+    assert (short.replaced, short.cancelled) == ([], [])
+    assert outcome["state"][ORDER_IDS_KEY] == {"QQQM:entry": "100"}
+
+
+def test_an_exit_is_sent_whatever_the_cash() -> None:
+    brokerage = FakeBrokerage()
+    brokerage.cash = -500.0
+    sell = OrderRequest(
+        symbol="QQQM  260220C00100000", action="sell", quantity=1,
+        order_type="limit", limit_price=1.0, asset_type="option",
+    )
+
+    run(brokerage, [DesiredOrder(key="QQQM:exit", request=sell)])
+
+    assert len(brokerage.submitted) == 1
+
+
+def _sgov(shares: float) -> dict[str, dict[str, float]]:
+    return {"SGOV": {"shares": shares, "price": 100.0, "value": shares * 100.0}}
+
+
+def _sgov_sell(order_type: str, quantity: float) -> dict[str, Any]:
+    return {
+        "order_id": "7", "symbol": "SGOV", "action": "sell", "quantity": quantity,
+        "order_type": order_type, "limit_price": 101.0 if order_type == "limit" else 0.0,
+    }
+
+
+def test_a_bid_short_of_cash_is_funded_by_selling_sgov_first() -> None:
+    brokerage = FakeBrokerage()
+    brokerage.cash = 50.0
+    brokerage.cash_equivalents = _sgov(20)
+
+    outcome = run(brokerage, [DesiredOrder(key="QQQM:entry", request=bid(3.0))])
+
+    sale, entry = brokerage.submitted
+    assert (sale.symbol, sale.action, sale.quantity, sale.order_type) == ("SGOV", "sell", 3, "market")
+    assert entry.action == "buy"
+    assert [row["key"] for row in outcome["order_results"]] == ["SGOV:funding", "QQQM:entry"]
+    # The sale is not a resting order this algorithm owns, so nothing may later cancel it.
+    assert set(outcome["state"][ORDER_IDS_KEY]) == {"QQQM:entry"}
+
+
+def test_what_one_sale_leaves_over_goes_toward_the_next_bid() -> None:
+    brokerage = FakeBrokerage()
+    brokerage.cash = 0.0
+    brokerage.cash_equivalents = _sgov(20)
+
+    run(brokerage, [DesiredOrder(key="A:entry", request=bid(1.50)), DesiredOrder(key="B:entry", request=bid(0.40))])
+
+    # $200 raised for the $150 bid already covers the $40 one.
+    assert [order.symbol for order in brokerage.submitted].count("SGOV") == 1
+    assert len(brokerage.submitted) == 3
+
+
+def test_an_unfilled_sgov_sale_is_waited_for_not_repeated() -> None:
+    brokerage = FakeBrokerage([_sgov_sell("market", 3.0)])
+    brokerage.cash = 0.0
+    brokerage.cash_equivalents = _sgov(20)
+
+    outcome = run(brokerage, [DesiredOrder(key="QQQM:entry", request=bid(3.0))])
+
+    assert brokerage.submitted == []
+    assert "waiting" in outcome["order_results"][0]["reason"]
+
+
+def test_nothing_is_sold_when_it_could_not_fund_the_bid() -> None:
+    brokerage = FakeBrokerage([_sgov_sell("limit", 18.0)])
+    brokerage.cash = 0.0
+    brokerage.cash_equivalents = _sgov(20)
+
+    # Two free shares: the other eighteen already sit behind a resting limit sell.
+    run(brokerage, [DesiredOrder(key="QQQM:entry", request=bid(3.0))])
+
+    assert brokerage.submitted == []
+
+
+@pytest.mark.parametrize("raises", [True, False])
+def test_a_refused_sgov_sale_holds_the_bid_back(raises) -> None:
+    class RefusingSales(FakeBrokerage):
+        def submit_order(self, request):
+            if request.action == "sell":
+                if raises:
+                    raise RuntimeError("halted")
+                return {"order_id": "9", "status": "rejected"}
+            return super().submit_order(request)
+
+    brokerage = RefusingSales()
+    brokerage.cash = 0.0
+    brokerage.cash_equivalents = _sgov(20)
+
+    outcome = run(brokerage, [DesiredOrder(key="QQQM:entry", request=bid(3.0))])
+
+    assert brokerage.submitted == []
+    assert [row["status"] for row in outcome["order_results"]] == ["rejected", "rejected"]

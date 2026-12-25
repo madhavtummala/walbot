@@ -25,8 +25,10 @@ from src.core.orders import (
     FUNDING_GREEDY,
     FUNDING_PRO_RATA,
     SHARE_EPSILON,
+    cash_after_open_buys,
     fund_planned_orders,
     plan_share_orders,
+    refit_after_refused_sales,
     resolve_target_shares,
     submit_planned_orders,
 )
@@ -205,7 +207,12 @@ def place_orders(
 
     fundable, unfunded, funding = fund_planned_orders(
         planned_orders,
-        buying_power=snapshot.buying_power,
+        # Cash rules out margin; buying power still applies any hold the broker has on that cash.
+        # Open buys come off cash only, since the broker has already netted them from the other.
+        available_cash=min(
+            cash_after_open_buys(snapshot.cash, _open_orders(brokerage), latest_prices),
+            snapshot.buying_power,
+        ),
         reserve=snapshot.equity * max(0.0, min(1.0, float(getattr(config, "cash_buffer", 0.0) or 0.0))),
         # ``getattr`` rather than a direct call: ``Brokerage`` defines this, but this function
         # accepts anything with the order-placing surface, and a duck-typed book that only
@@ -216,7 +223,22 @@ def place_orders(
         policy=FUNDING_GREEDY if mode == MODE_INCREMENTAL else FUNDING_PRO_RATA,
     )
 
-    share_order_results = submit_planned_orders(brokerage, fundable)
+    # Sales first, so buys are only sent against proceeds the broker did not refuse.
+    buys = [order for order in fundable if order["action"] == "buy"]
+    share_order_results = submit_planned_orders(
+        brokerage, [order for order in fundable if order["action"] != "buy"]
+    )
+    refused_proceeds = sum(
+        float(order["trade_dollars"]) for order in share_order_results
+        if order.get("status") == "rejected" and not order.get("opens_short")
+    )
+    if buys and refused_proceeds > 0:
+        buys, dropped, funding = refit_after_refused_sales(
+            buys, refused_proceeds, funding,
+            min_trade_dollars=min_trade_dollars, supports_fractional_shares=fractional,
+        )
+        unfunded = unfunded + dropped
+    share_order_results.extend(submit_planned_orders(brokerage, buys))
     share_order_results.extend(
         {**order, "action": "skip", "quantity": 0, "status": "unfunded"} for order in unfunded
     )
@@ -255,6 +277,18 @@ def place_orders(
             for order in rejected
         ],
     }
+
+
+def _open_orders(brokerage: Brokerage) -> list[dict[str, Any]]:
+    """Orders still working, or none for a book that fills on submission and so holds none.
+
+    Any other failure propagates: buying without knowing what is already committed is how an
+    account ends up on margin.
+    """
+    try:
+        return brokerage.get_orders("WORKING")
+    except NotImplementedError:
+        return []
 
 
 def _resulting_positions(

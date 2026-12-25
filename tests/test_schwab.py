@@ -1029,3 +1029,24 @@ def test_an_unreadable_transfer_feed_leaves_the_day_alone() -> None:
     )
 
     assert SchwabBrokerage(_config(), session=session).get_account_state()["last_equity"] == 4_900.0
+
+
+@pytest.mark.parametrize(
+    ("balances", "cash"),
+    [
+        ({"cashBalance": 1_200.0, "marginBalance": 0.0, "buyingPower": 9_000.0}, 1_200.0),
+        ({"cashBalance": 0.0, "marginBalance": -750.0, "buyingPower": 9_000.0}, -750.0),
+        # No cash figure at all: borrowing capacity must not stand in for it.
+        ({"availableFunds": 4_500.0, "buyingPower": 9_000.0}, 0.0),
+    ],
+)
+def test_margin_account_cash_never_includes_borrowing(balances, cash) -> None:
+    session = _session(
+        {
+            "/accounts/accountNumbers": FakeResponse([{"accountNumber": "123", "hashValue": "HASH"}]),
+            "/accounts/HASH": FakeResponse({"securitiesAccount": {"type": "MARGIN", "currentBalances": balances}}),
+            "/marketdata/v1/markets": FakeResponse({"equity": {}}),
+        }
+    )
+
+    assert SchwabBrokerage(_config(), session=session).get_account_state()["cash"] == cash

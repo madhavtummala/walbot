@@ -520,13 +520,14 @@ Every figure is current, ``realized_pl`` included. The answer is small -- each f
           ``unfunded`` lists legs no amount of shrinking could fund, ``rejected`` lists legs
           the broker itself refused; each row carries the reason.
 
-        ``funding`` explains how the batch was paid for -- buying power, the reserve held
+        ``funding`` explains how the batch was paid for -- available cash (never margin), the reserve held
         back, sale proceeds, and any cash-equivalent holdings liquidated to cover a shortfall.
 
         **Options Maxxing** proposes an order book instead. The response carries no
         ``funding``/``diff``: read ``order_results`` (each entry ``submitted``/``replaced``/
         ``cancelled``/``unchanged``/``rejected``, with the order id and reason where relevant)
-        and ``working_orders`` (what is now actually resting).
+        and ``working_orders`` (what is now actually resting). An entry keyed ``<symbol>:funding``
+        is a cash-equivalent holding sold because cash alone could not cover a bid.
         """
         try:
             pending = claim(plan_token)

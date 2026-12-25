@@ -17,6 +17,14 @@ import logging
 from typing import Any, Dict, List
 
 from ..core.interfaces import DesiredOrder
+from ..core.orders import (
+    FUNDING_EPSILON,
+    SHARE_EPSILON,
+    buy_cost,
+    cash_after_open_buys,
+    liquidation_legs,
+    submit_planned_orders,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +79,57 @@ def reconcile_orders(
     # orphans a live order: nothing tracks it, so no later run can ever cancel it.
     order_ids: Dict[str, str] = {key: order_id for key, order_id in recorded.items() if order_id}
 
+    # Buys live at the broker right now, so each new one is checked against what they leave.
+    open_buys = {
+        order_id: row for order_id, row in working_by_id.items()
+        if str(row.get("action", "")).lower() == "buy"
+    }
+    cash: float | None = None
+
+    def unaffordable(desired_order: DesiredOrder, replacing: str = "") -> str:
+        """Why this buy would need margin, or ``""`` once cash covers it.
+
+        Sells cash equivalents to make up a shortfall, so ``""`` can mean a sale just went out.
+        """
+        nonlocal cash
+        request = desired_order.request
+        if request.action.lower() != "buy":
+            return ""
+        if cash is None:
+            cash = float(brokerage.get_account_state().get("cash") or 0.0)
+        others = [row for order_id, row in open_buys.items() if order_id != replacing]
+        available = cash_after_open_buys(cash, others)
+        price = float(request.limit_price or request.stop_price or 0.0)
+        cost = buy_cost(request.quantity, price, request.asset_type)
+        if price > 0 and cost <= available + FUNDING_EPSILON:
+            return ""
+        reason = (
+            f"Insufficient cash for {request.symbol}: ${cost:.2f} required, "
+            f"${max(available, 0.0):.2f} available without margin"
+        )
+        if price <= 0:
+            return reason
+        sales, blocked = _sell_cash_equivalents(cost - available, brokerage, working)
+        results.extend(sales)
+        raised = sum(row["trade_dollars"] for row in sales if row["status"] == "submitted")
+        cash += raised
+        if raised + FUNDING_EPSILON >= cost - available:
+            return ""
+        return f"{reason}; {blocked}"
+
+    def track(key: str, desired_order: DesiredOrder, replaced: str = "") -> None:
+        """Count a buy that just went out against the ones after it."""
+        order_id = order_ids.get(key, "")
+        if replaced and replaced != order_id:
+            open_buys.pop(replaced, None)
+        request = desired_order.request
+        if order_id and request.action.lower() == "buy":
+            open_buys[order_id] = {
+                "symbol": request.symbol, "action": "buy", "quantity": request.quantity,
+                "limit_price": request.limit_price, "stop_price": request.stop_price,
+                "asset_type": request.asset_type,
+            }
+
     def commit() -> None:
         if persist is not None:
             persist(dict(order_ids))
@@ -91,6 +150,7 @@ def reconcile_orders(
             ))
             continue
         order_ids.pop(key, None)
+        open_buys.pop(order_id, None)
         commit()
         results.append(_result(
             key, "cancelled", order_id,
@@ -118,10 +178,21 @@ def reconcile_orders(
                     continue
                 order_ids.pop(key, None)
                 commit()
+            reason = unaffordable(desired_order)
+            if reason:
+                results.append(_unfunded(key, desired_order, "", reason))
+                continue
             results.append(_submit(key, desired_order, brokerage, order_ids))
+            track(key, desired_order)
             commit()
         elif _needs_replacement(desired_order, existing):
+            reason = unaffordable(desired_order, replacing=existing_id)
+            if reason:
+                # The resting order stays, at the price it was already placed at.
+                results.append(_unfunded(key, desired_order, existing_id, reason))
+                continue
             results.append(_replace(key, desired_order, existing_id, brokerage, order_ids))
+            track(key, desired_order, replaced=existing_id)
             commit()
         else:
             order_ids[key] = existing_id
@@ -149,6 +220,54 @@ def _cancel(brokerage: Any, order_id: str, key: str) -> bool:
     except Exception as exc:  # noqa: BLE001 - one stuck cancel must not end the pass
         logger.warning("Could not cancel %s (order %s): %s; keeping it recorded", key, order_id, exc)
         return False
+
+
+def _sell_cash_equivalents(
+    shortfall: float, brokerage: Any, working: List[Dict[str, Any]]
+) -> tuple[List[Dict[str, Any]], str]:
+    """Sell SGOV and the like to raise ``shortfall``. Returns ``(sale results, why it fell short)``.
+
+    All or nothing: a sale that still leaves the bid unaffordable would only move money about.
+    Sales are reported but never recorded as desired orders, so no later run cancels one.
+    """
+    holdings = brokerage.get_cash_equivalents()
+    open_sells = [
+        row for row in working
+        if row.get("symbol") in holdings and str(row.get("action", "")).lower() == "sell"
+    ]
+    # A market sale from an earlier run is about to become cash. Selling again before it does
+    # would raise the same money twice.
+    if any(str(row.get("order_type", "")).lower() == "market" for row in open_sells):
+        return [], "waiting for an earlier cash-equivalent sale to fill"
+    # Shares behind any other open sell are spoken for, and may never turn into cash.
+    for row in open_sells:
+        held = holdings[row["symbol"]]
+        unfilled = float(row.get("quantity") or 0.0) - float(row.get("filled_quantity") or 0.0)
+        holdings[row["symbol"]] = {**held, "shares": max(held["shares"] - unfilled, 0.0)}
+
+    legs = liquidation_legs(
+        shortfall, holdings, [], bool(getattr(brokerage, "supports_fractional_shares", False))
+    )
+    if sum(float(leg["trade_dollars"]) for leg in legs) + FUNDING_EPSILON < shortfall:
+        return [], "cash equivalents cannot cover the difference"
+    sales = [
+        {**row, "key": f"{row['symbol']}:funding", "reconciled": row["status"], "order_type": "market"}
+        for row in submit_planned_orders(brokerage, legs)
+        if float(row["quantity"]) > SHARE_EPSILON
+    ]
+    return sales, "a cash-equivalent sale was refused"
+
+
+def _unfunded(key: str, desired: DesiredOrder, order_id: str, reason: str) -> Dict[str, Any]:
+    """A buy held back because it would borrow. Reported like a rejection, so it is as visible."""
+    logger.warning("Order %s not sent: %s", key, reason)
+    return _result(
+        key, "rejected", order_id, symbol=desired.request.symbol,
+        action=desired.request.action, quantity=float(desired.request.quantity),
+        status="rejected", reason=reason,
+        limit_price=desired.request.limit_price, stop_price=desired.request.stop_price,
+        order_type=desired.request.order_type,
+    )
 
 
 def _submit(key: str, desired: DesiredOrder, brokerage: Any, order_ids: Dict[str, str]) -> Dict[str, Any]:
