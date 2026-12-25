@@ -63,8 +63,6 @@ const STRATEGIES = [
 //: A saved strategy id that is unknown lands here.
 const DEFAULT_ALGORITHM_KEY = "dippy_dca";
 
-//: Strategies driven by the DCA plan, so a plan edit invalidates their cached views.
-
 const state = {
   status: null,
   universe: [],

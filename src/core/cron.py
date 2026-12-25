@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from .interfaces import MARKET_TZ
 
@@ -74,6 +74,14 @@ class CronSpec:
             and local.hour in self.hours
             and self.matches_date(local)
         )
+
+    def first_time(self) -> time:
+        """The earliest time of day this fires, in market time.
+
+        For the backtest, which runs a daily algorithm once per session and so needs one clock
+        time to price that run at.
+        """
+        return time(min(self.hours), min(self.minutes))
 
     def matches_date(self, moment: datetime) -> bool:
         """Whether the *date* can fire at all, ignoring the time of day.

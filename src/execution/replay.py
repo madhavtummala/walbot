@@ -21,7 +21,7 @@ near zero and look merely unprofitable instead of unsupported.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, time
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -29,10 +29,16 @@ import pandas as pd
 
 from ..brokerages.paper.brokerage import PaperBrokerage
 from ..algorithms.base import BaseAlgorithm
-from ..core.interfaces import CashDividend, OrderRequest
+from ..core.interfaces import MARKET_TZ, CashDividend, OrderRequest
 from ..core.market_context import ContextSource, build_algorithm_context
 from ..core.orders import round_shares
-from ..data.bars import TRADING_MINUTES_PER_DAY, calendar_days_for, coverage_minutes, read_history
+from ..data.bars import (
+    TOTAL_RETURN_COLUMN,
+    TRADING_MINUTES_PER_DAY,
+    calendar_days_for,
+    coverage_minutes,
+    read_history,
+)
 from ..data.state_store import ephemeral_state
 
 logger = logging.getLogger(__name__)
@@ -113,6 +119,8 @@ class Coverage:
     history_requested: int = 0
     history_supplied: int = 0
     missing_symbols: set[str] = field(default_factory=set)
+    #: How each symbol was priced at each run, when the replay was given a run time.
+    run_prices: dict[str, int] = field(default_factory=dict)
 
     @property
     def history_ratio(self) -> float:
@@ -124,8 +132,93 @@ class Coverage:
             "history_supplied_minutes": self.history_supplied,
             "history_ratio": round(self.history_ratio, 4),
             "missing_symbols": sorted(self.missing_symbols),
+            "run_prices": dict(self.run_prices),
             "complete": not self.missing_symbols and self.history_ratio >= 1.0,
         }
+
+
+#: The regular session's close, and how near it a run has to be for the day's own closing bar
+#: to stand in for the price it saw. Outside that the close is information from later in the day.
+SESSION_CLOSE = time(16, 0)
+NEAR_CLOSE_MINUTES = 30
+
+
+def runs_near_close(run_time: time) -> bool:
+    """Whether the day's closing bar is a fair stand-in for the price at ``run_time``."""
+    close = SESSION_CLOSE.hour * 60 + SESSION_CLOSE.minute
+    return close - (run_time.hour * 60 + run_time.minute) <= NEAR_CLOSE_MINUTES
+
+
+@dataclass
+class RunPrices:
+    """What each symbol was worth when a daily algorithm ran on one date.
+
+    ``seen`` holds only prices that had printed by the run: a cached intraday bar, or the day's
+    close for a run beside it. A symbol absent from it had nothing newer than the previous
+    session's close. ``fills`` prices every symbol, because an order still executes: the day's
+    open stands in where ``seen`` has nothing.
+    """
+
+    seen: dict[str, float] = field(default_factory=dict)
+    fills: dict[str, float] = field(default_factory=dict)
+
+
+def run_prices_on(
+    trade_date: pd.Timestamp,
+    run_time: time,
+    daily_history: dict[str, pd.DataFrame],
+    intraday_prices: dict[str, pd.Series],
+    coverage: Coverage,
+) -> RunPrices:
+    """Price every symbol as of ``run_time`` on ``trade_date``, from the best source cached."""
+    prices = RunPrices()
+    near_close = runs_near_close(run_time)
+    # Daily bars are stamped at the close, which is the same calendar date in UTC.
+    session = trade_date.date()
+    for symbol, frame in daily_history.items():
+        if trade_date not in frame.index:
+            continue
+        bar = frame.loc[trade_date]
+        close = float(bar["close"])
+        cached = intraday_prices.get(symbol)
+        intraday = float(cached.get(session, 0.0)) if cached is not None else 0.0
+        # A stored intraday bar is never restated, while a daily series is after a split. One
+        # that sits well outside the day's own range is on a different basis, not a real price.
+        low, high = float(bar.get("low", close)), float(bar.get("high", close))
+        if intraday > 0 and low * 0.98 <= intraday <= high * 1.02:
+            prices.seen[symbol] = prices.fills[symbol] = intraday
+            source = "intraday"
+        elif near_close:
+            prices.seen[symbol] = prices.fills[symbol] = close
+            source = "day_close"
+        else:
+            opened = float(bar.get("open", 0.0) or 0.0)
+            prices.fills[symbol] = opened if opened > 0 else close
+            source = "previous_close"
+        coverage.run_prices[source] = coverage.run_prices.get(source, 0) + 1
+    return prices
+
+
+def _with_run_bar(
+    sliced: dict[str, pd.DataFrame],
+    history: dict[str, pd.DataFrame],
+    trade_date: pd.Timestamp,
+    seen: dict[str, float],
+) -> dict[str, pd.DataFrame]:
+    """Append the day so far as the newest daily bar, the way the live fetch appends its quote."""
+    out = dict(sliced)
+    for symbol, price in seen.items():
+        frame = history[symbol]
+        today = frame.loc[[trade_date]].reset_index()
+        close = float(today["close"].iloc[0])
+        if TOTAL_RETURN_COLUMN in today and close > 0:
+            today[TOTAL_RETURN_COLUMN] = today[TOTAL_RETURN_COLUMN].astype(float) * (price / close)
+        for column in ("open", "high", "low", "close"):
+            today[column] = price
+        today["volume"] = 0.0
+        earlier = out.get(symbol)
+        out[symbol] = today if earlier is None else pd.concat([earlier, today], ignore_index=True)
+    return out
 
 
 def _slice_daily(history: dict[str, pd.DataFrame], as_of: pd.Timestamp) -> dict[str, pd.DataFrame]:
@@ -260,6 +353,9 @@ class ReplayContextSource(ContextSource):
         coverage: Coverage,
         intraday_history: dict[str, pd.DataFrame] | None = None,
         intraday_as_of: pd.Timestamp | None = None,
+        run_date: pd.Timestamp | None = None,
+        run_at: datetime | None = None,
+        seen: dict[str, float] | None = None,
     ) -> None:
         self.as_of = as_of
         self.daily_history = daily_history
@@ -267,9 +363,14 @@ class ReplayContextSource(ContextSource):
         self.coverage = coverage
         self.intraday_history = intraday_history
         self.intraday_as_of = intraday_as_of
+        #: The date and moment of the run, and the prices that had printed by then. Unset when
+        #: the replay was given no run time, and the source then ends at ``as_of``.
+        self.run_date = run_date
+        self.run_at = run_at
+        self.seen = seen or {}
 
     def timestamp(self) -> datetime:
-        return self.as_of.to_pydatetime()
+        return self.run_at or self.as_of.to_pydatetime()
 
     def latest_prices(self, symbols: list[str], config) -> dict[str, float]:
         prices: dict[str, float] = {}
@@ -286,10 +387,14 @@ class ReplayContextSource(ContextSource):
             frame = self.daily_history.get(symbol)
             if frame is not None and self.as_of in frame.index:
                 prices[symbol] = float(frame.loc[self.as_of, "close"])
+        prices.update({s: p for s, p in self.seen.items() if s in symbols})
         return prices
 
     def daily_bars(self, symbols: list[str], requirements, config) -> dict[str, Any]:
-        return _slice_daily(self.daily_history, self.as_of)
+        sliced = _slice_daily(self.daily_history, self.as_of)
+        if self.run_date is None or not self.seen:
+            return sliced
+        return _with_run_bar(sliced, self.daily_history, self.run_date, self.seen)
 
     def intraday_bars(self, symbols: list[str], requirements, config) -> dict[str, Any]:
         return self.history.bars_as_of(sorted(self.daily_history), self.as_of, self.coverage)
@@ -345,8 +450,10 @@ def replay(
     cost_bps: float = 0.0,
     intraday_history: dict[str, pd.DataFrame] | None = None,
     intraday_minutes: int = 0,
+    run_time: time | None = None,
+    intraday_prices: dict[str, pd.Series] | None = None,
 ) -> tuple[pd.DataFrame, Coverage]:
-    """Step ``algorithm`` through ``trade_dates``, trading at each date's close.
+    """Step ``algorithm`` through ``trade_dates``, trading once on each.
 
     When ``intraday_minutes > 0`` and ``intraday_history`` is provided, the replay generates
     intraday timestamps within each trading session (every ``intraday_minutes`` from 09:30 to
@@ -358,8 +465,15 @@ def replay(
     a date against the algorithm's ``Schedule``; a date that does not run still marks the
     portfolio to market, so the equity curve is continuous.
 
-    Signals are computed from bars up to the *previous* date and executed at this date's
-    close, so no decision can see the price it trades at.
+    ``run_time`` is the market time the algorithm runs at, and makes the replay see what a live
+    run at that time sees: the newest price that had printed, appended as today's bar. That is
+    ``intraday_prices`` (:func:`~src.data.bars.prices_at`, per symbol) where a bar is cached,
+    the day's close for a run beside it, and otherwise nothing newer than the previous close.
+    Orders fill at that same price, or at the day's open when there was none. See
+    :class:`RunPrices`. It does not apply to a replay stepping intraday, which has its own clock.
+
+    Without ``run_time``, signals are computed from bars up to the *previous* date and executed
+    at this date's close, so no decision can see the price it trades at.
 
     ``history`` lets a caller replaying the same symbols over the same dates many times -- a
     parameter sweep -- read the bar store once for all of them instead of once per run. It is
@@ -454,7 +568,14 @@ def replay(
                 book.state["cash"] = float(book.state.get("cash", 0.0)) + paid_today
                 dividend_income += paid_today
 
-            book.mark_prices(closes)
+            running = index > 0 and should_run(trade_date)
+            run: RunPrices | None = None
+            if running and run_time is not None and not use_intraday:
+                run = run_prices_on(trade_date, run_time, daily_history, intraday_prices or {}, coverage)
+            fills = run.fills if run else closes
+
+            # Sized against what the book was worth when the algorithm ran, not at the close.
+            book.mark_prices(fills)
             account = book.get_account_state()
             equity = float(account["equity"])
             order_count = 0
@@ -465,7 +586,7 @@ def replay(
             # is a fact about the order, where "$498" could as easily be a price as a quantity.
             trade_shares: dict[str, float] = {}
 
-            if index > 0 and should_run(trade_date):
+            if running:
                 signal_date = trade_dates[index - 1]
                 context = build_algorithm_context(
                     config,
@@ -482,16 +603,22 @@ def replay(
                         coverage=coverage,
                         intraday_history=intraday_history if use_intraday else None,
                         intraday_as_of=signal_date if use_intraday else None,
+                        run_date=trade_date if run else None,
+                        run_at=(
+                            datetime.combine(trade_date.date(), run_time, tzinfo=MARKET_TZ)
+                            if run and run_time else None
+                        ),
+                        seen=run.seen if run else None,
                     ),
                 )
                 proposed = algorithm.plan(context)
                 plan = replace(
                     proposed,
                     strategy=getattr(algorithm, "algorithm_id", ""),
-                    # Priced off the replay's own closes, not the context's: the book is
+                    # Priced off the replay's own fills, not the context's: the book is
                     # marked at these, and sizing against anything else would have the
                     # backtest trade at a price it never records.
-                    latest_prices=closes,
+                    latest_prices=fills,
                     as_of=context.timestamp,
                     intents=[i for i in proposed.intents if i.kind != "weight" or i.value],
                 )
@@ -512,8 +639,9 @@ def replay(
                         trades[symbol] = trades.get(symbol, 0.0) + (value if buying else -value)
                         trade_shares[symbol] = trade_shares.get(symbol, 0.0) + (shares if buying else -shares)
 
-                book.mark_prices(closes)
-                account = book.get_account_state()
+            # Every date is recorded at its close, whether or not anything ran before it.
+            book.mark_prices(closes)
+            account = book.get_account_state()
 
             positions = book.get_positions()
             records.append(

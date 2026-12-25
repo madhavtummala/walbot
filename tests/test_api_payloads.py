@@ -717,3 +717,75 @@ def test_an_explicit_date_window_is_bounded_on_both_ends() -> None:
 def test_a_reversed_date_window_is_refused_before_any_work() -> None:
     payload = backtest_payload({"strategy": "rally_rotation", "period": "2022-10-12:2022-01-03"})
     assert payload["error"] and not payload["cached"]
+
+
+def test_a_saved_config_is_not_answered_with_the_view_computed_before_it(monkeypatch, run_lazy_inline) -> None:
+    """The in-memory snapshot is keyed by strategy and account, which cannot see a save.
+
+    Serving it anyway kept a saved Dippy DCA plan off the page for the whole TTL, through page
+    reloads too, since the process is what holds it. A snapshot computed under another config
+    has to be dropped and recomputed, never served.
+    """
+    saved = {"version": 1}
+    monkeypatch.setattr(algorithms_module, "_signals_cache_key",
+                        lambda strategy, account_id="", config=None: f"config-v{saved['version']}")
+    monkeypatch.setattr(algorithms_module.SIGNALS, "_compute", lambda key: {
+        "strategy": "dippy_dca", "rows": [], "summary": [],
+        algorithms_module.BASIS_FIELD: f"config-v{saved['version']}",
+        "computed_under": saved["version"],
+    })
+    run_lazy_inline(algorithms_module.SIGNALS)
+
+    with ephemeral_state():
+        strategy_signals_payload("dippy_dca", body={"refresh": True})
+        assert strategy_signals_payload("dippy_dca")["computed_under"] == 1
+
+        saved["version"] = 2
+        after_save = strategy_signals_payload("dippy_dca")
+        assert after_save.get("computed_under") != 1, "served the view of the config before the save"
+
+        latest = strategy_signals_payload("dippy_dca")
+        assert latest["computed_under"] == 2
+        assert algorithms_module.BASIS_FIELD not in latest, "the fingerprint is internal"
+
+
+def test_a_saved_config_is_not_answered_with_the_curve_replayed_before_it(monkeypatch, run_lazy_inline) -> None:
+    """The same hole as the signal view, with a six-hour TTL behind it."""
+    from src.api.payloads.backtest import backtest_payload
+
+    saved = {"version": 1}
+    monkeypatch.setattr(backtest_module, "_unsupported_reason", lambda strategy: "")
+    monkeypatch.setattr(backtest_module, "_cache_key",
+                        lambda strategy, period, account_id="": f"config-v{saved['version']}")
+    monkeypatch.setattr(backtest_module, "_compute_backtest",
+                        lambda strategy, period, account_id="": {"replayed_under": saved["version"]})
+    run_lazy_inline(backtest_module.BACKTESTS)
+
+    with ephemeral_state():
+        request = {"strategy": "dippy_dca", "period": "3m"}
+        backtest_payload({**request, "refresh": True})
+        assert backtest_payload(request)["replayed_under"] == 1
+
+        saved["version"] = 2
+        assert backtest_payload(request).get("replayed_under") != 1, "served the curve from before the save"
+        latest = backtest_payload(request)
+        assert latest["replayed_under"] == 2
+        assert backtest_module.BASIS_FIELD not in latest
+
+
+def test_a_backtest_runs_at_the_deployments_own_time_of_day(monkeypatch) -> None:
+    """The time decides which prices a run could see, so moving it has to replay the curve."""
+    from datetime import time
+
+    deployed = {"cron": "45,55 15 * * 1-5"}
+    monkeypatch.setattr(backtest_module, "load_controls", lambda: {})
+    monkeypatch.setattr(backtest_module, "find_deployment", lambda controls, strategy: deployed)
+    _patch_payloads(monkeypatch, "get_config", lambda *a, **kw: Config(symbols=["SPY"]))
+
+    assert backtest_module._backtest_cron("rally_rotation").first_time() == time(15, 45)
+    before = backtest_module._cache_key("rally_rotation", "3m")
+    deployed["cron"] = "0 10 * * 1-5"
+    assert backtest_module._cache_key("rally_rotation", "3m") != before
+    # An agent-driven deployment has no clock, so the algorithm's own default answers.
+    deployed["cron"] = ""
+    assert backtest_module._backtest_cron("rally_rotation").first_time() == time(9, 30)

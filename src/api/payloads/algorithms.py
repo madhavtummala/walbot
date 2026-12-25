@@ -65,14 +65,17 @@ SIGNALS_TTL_SECONDS = 300.0
 _SIGNALS_LOCK = threading.Lock()
 
 
-def _signals_cache_key(strategy: str, account_id: str = "") -> str:
+def _signals_cache_key(strategy: str, account_id: str = "", config: Any = None) -> str:
     """Hash of everything a cached snapshot's validity depends on.
 
     The same basis the backtest cache hashes -- minus the period, which a signal view does not
     have -- so a snapshot computed under one tuning is never served for another. The account is
     part of it because per-account plans make the answer differ per deployment.
+
+    ``config`` is the one a run actually used, when there is one: hashing a fresh read instead
+    would file a run under a config saved while it was in flight.
     """
-    config = config_for_strategy_view(strategy, account_id)
+    config = config if config is not None else config_for_strategy_view(strategy, account_id)
     try:
         algorithm_basis = get_algorithm_class(strategy).from_config(config).config_fingerprint(config)
     except (KeyError, TypeError, ValueError):
@@ -226,6 +229,7 @@ def _compute_signals(key: str) -> dict[str, Any]:
     """
     strategy, _, account_id = key.partition("|")
     config = config_for_strategy_view(strategy, account_id)
+    basis = _signals_cache_key(strategy, account_id, config)
     algorithm = get_algorithm_class(strategy).from_config(config)
     view = algorithm.signal_view(run_algorithm(strategy, config, algorithm=algorithm))
     payload = {
@@ -238,24 +242,29 @@ def _compute_signals(key: str) -> dict[str, Any]:
         # Serialised from the dataclasses rather than assembled here, so the payload cannot
         # quietly grow a field the contract in ``core.interfaces`` does not describe.
         "rows": [asdict(row) for row in view.rows],
+        # Which config this was computed under, so the in-memory copy can be checked against
+        # the config as it is now. Stripped before the payload leaves the API.
+        BASIS_FIELD: basis,
     }
     with _SIGNALS_LOCK:
         cache = _load_signals_cache()
-        cache["items"][_signals_cache_key(strategy, account_id)] = payload
+        cache["items"][basis] = payload
         _save_signals_cache(cache)
     return payload
 
 
 #: Keyed on the request's identity -- strategy and account -- rather than on the fingerprinted
 #: cache key, because this key has to be readable back into the arguments the compute needs.
-#: Config changes are still caught: the *stored* key carries the fingerprint, so a snapshot
-#: computed under one tuning is never served for another.
+#: That key cannot see a config change, so each value carries the fingerprint it was computed
+#: under (:data:`BASIS_FIELD`) and a read checks it: see :func:`strategy_signals_payload`.
+BASIS_FIELD = "config_basis"
+
 SIGNALS = LazyField("live signals", _compute_signals, ttl_seconds=SIGNALS_TTL_SECONDS)
 
 
-def _stored_signals(strategy: str, account_id: str) -> dict[str, Any] | None:
+def _stored_signals(cache_key: str) -> dict[str, Any] | None:
     with _SIGNALS_LOCK:
-        return _load_signals_cache()["items"].get(_signals_cache_key(strategy, account_id))
+        return _load_signals_cache()["items"].get(cache_key)
 
 
 def strategy_signals_payload(
@@ -290,12 +299,19 @@ def strategy_signals_payload(
         return {"strategy": strategy, "cached": False, "state": "computing",
                 "refreshing": True, "error": ""}
 
+    current = _signals_cache_key(strategy, account_id)
     snapshot = SIGNALS.get(key)
-    # The in-memory copy when this process has computed one, the stored copy otherwise -- which
-    # is what carries a snapshot across a restart, and is why replacing the container does not
-    # leave every signal tab blank.
-    stored = snapshot["value"] or _stored_signals(strategy, account_id)
+    if snapshot["value"] and snapshot["value"].get(BASIS_FIELD) != current:
+        # Computed under a config that has since been saved over. The in-memory key cannot
+        # tell, and serving it is what kept a saved plan off the page for up to the TTL --
+        # across page reloads too, since the process is what holds it.
+        snapshot = SIGNALS.recompute(key)
+    # The in-memory copy when this process has computed one for this config, the stored copy
+    # otherwise -- which is what carries a snapshot across a restart, and is why replacing the
+    # container does not leave every signal tab blank.
+    stored = snapshot["value"] or _stored_signals(current)
     if stored:
+        stored = {name: value for name, value in stored.items() if name != BASIS_FIELD}
         return {**stored, "cached": True, "state": "ready",
                 "refreshing": snapshot["refreshing"], "error": snapshot["error"]}
     return {"strategy": strategy, "cached": False, "state": snapshot["state"],

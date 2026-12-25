@@ -20,16 +20,17 @@ from ...algorithms.registry import canonical_algorithm_id, get_algorithm_class
 from ...brokerages.alpaca.client import create_data_client
 from ...core.config.defaults import BACKTEST_PERIOD
 from ...core.config import DEFAULT_STRATEGY_ID, get_config
-from ...core.cron import parse_cron
+from ...core.cron import CronError, CronSpec, parse_cron
 from ...core.strategy_models import STRATEGY_LABELS, prepared_strategy_frame
 from ...data import fetch_daily_bars
-from ...data.bars import TRADING_MINUTES_PER_DAY
+from ...data.bars import TRADING_MINUTES_PER_DAY, prices_at
 from ...data.duckdb_store import pooled_connections
 from ...data.state_store import load_state, save_state
 from ...common.lazy_field import LazyField
 from ...data.universe import resolve_project_path
 from ...execution.metrics import calculate_performance_metrics
 from ...execution.replay import replay
+from ..controls import find_deployment, load_controls
 from .strategy_config import config_for_strategy_view
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,8 @@ BACKTEST_CACHE_STATE_KEY = "backtest_cache"
 #: 11: rows carry ``trade_shares`` beside ``trades``.
 #: 12: the paper book fills whole shares only, so cached curves priced in fractional fills
 #:     are stale.
-BACKTEST_CACHE_VERSION = 12
+#: 13: runs are priced at the deployment's own time of day, not off the previous close.
+BACKTEST_CACHE_VERSION = 13
 
 BACKTEST_STARTING_EQUITY = 10_000.0
 
@@ -171,6 +173,20 @@ BACKTEST_TTL_SECONDS = 6 * 60 * 60.0
 _BACKTEST_LOCK = threading.Lock()
 
 
+def _backtest_cron(strategy: str) -> CronSpec:
+    """The schedule a backtest runs on: the deployment's own, else the algorithm's default.
+
+    The deployment's, because the time of day decides which prices a run could see: one at 15:45
+    trades on today's session and one at 10:00 mostly on yesterday's.
+    """
+    deployment = find_deployment(load_controls(), strategy) or {}
+    default = get_algorithm_class(strategy).cron
+    try:
+        return parse_cron(deployment.get("cron") or default)
+    except CronError:
+        return parse_cron(default)
+
+
 def _cache_key(strategy: str, period: str, account_id: str = "") -> str:
     """Hash of everything a cached backtest's validity depends on.
 
@@ -185,7 +201,12 @@ def _cache_key(strategy: str, period: str, account_id: str = "") -> str:
     except (KeyError, TypeError, ValueError):
         # An unresolvable strategy still needs a stable key -- reporting it is compute's job.
         algorithm_basis = {"unresolved": strategy}
+    try:
+        cron = _backtest_cron(strategy).expression
+    except KeyError:
+        cron = ""
     cache_basis = {
+        "cron": cron,
         "strategy": strategy,
         "period": period,
         "account": getattr(config, "account_id", ""),
@@ -430,9 +451,7 @@ def _compute_backtest(strategy: str, period: str, account_id: str = "") -> dict[
     starting_equity = _backtest_starting_equity()
     config = config_for_strategy_view(strategy, account_id)
     algorithm = get_algorithm_class(strategy).from_config(config)
-    # The class default, not a deployment's cron -- a backtest describes the strategy, not a
-    # particular deployment's schedule.
-    cron = parse_cron(algorithm.cron)
+    cron = _backtest_cron(strategy)
     requirements = algorithm.requirements(config, {})
 
     # Outside any pooled connection: this is network I/O writing provider bars into the cache,
@@ -464,14 +483,26 @@ def _compute_backtest(strategy: str, period: str, account_id: str = "") -> dict[
     if len(trade_dates) < 2:
         raise RuntimeError("No common trading dates were available for the backtest period.")
 
+    run_time = cron.first_time()
     with pooled_connections(read_only=True):
+        # The cached bars nearest the run, so a decision and its fill share the price a live run
+        # would have had. Whatever the cache lacks, the replay answers from daily bars.
+        intraday_prices = {} if intraday_history else {
+            symbol: prices_at(
+                symbol, run_time,
+                start=trade_dates[0] - pd.Timedelta(days=1), end=trade_dates[-1] + pd.Timedelta(days=1),
+            )
+            for symbol in daily_history
+        }
         history_df, coverage = replay(
             algorithm,
             config,
             daily_history=daily_history,
             trade_dates=trade_dates,
-            # Date-level only -- the replay steps one bar per day and trades at its close.
+            # Date-level only: the replay steps once per day, and ``run_time`` prices that step.
             should_run=lambda date: cron.matches_date(date),
+            run_time=run_time,
+            intraday_prices=intraday_prices,
             starting_equity=starting_equity,
             history_providers=_configured_history_providers(config),
             intraday_history=intraday_history,
@@ -518,21 +549,29 @@ def _compute_and_store_backtest(key: str) -> dict[str, Any]:
     one tuning from ever being served for another.
     """
     strategy, period, account_id = key.split("|", 2)
+    # Taken before the replay, so a config saved while it runs files this curve under the
+    # config it was actually replayed with -- and the next read sees the mismatch and replays.
+    basis = _cache_key(strategy, period, account_id)
     payload = _compute_backtest(strategy, period, account_id)
     payload["cached"] = False
+    payload[BASIS_FIELD] = basis
     with _BACKTEST_LOCK:
         cache = _load_backtest_cache()
-        cache["items"][_cache_key(strategy, period, account_id)] = payload
+        cache["items"][basis] = payload
         _save_backtest_cache(cache)
     return payload
 
 
+#: Which config a curve was replayed under. The in-memory key below is the request's identity
+#: and cannot see a save, so a read compares this with the config as it is now.
+BASIS_FIELD = "config_basis"
+
 BACKTESTS = LazyField("backtest", _compute_and_store_backtest, ttl_seconds=BACKTEST_TTL_SECONDS)
 
 
-def _stored_backtest(strategy: str, period: str, account_id: str) -> dict[str, Any] | None:
+def _stored_backtest(cache_key: str) -> dict[str, Any] | None:
     with _BACKTEST_LOCK:
-        return _load_backtest_cache()["items"].get(_cache_key(strategy, period, account_id))
+        return _load_backtest_cache()["items"].get(cache_key)
 
 
 def backtest_payload(body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -570,9 +609,15 @@ def backtest_payload(body: dict[str, Any] | None = None) -> dict[str, Any]:
         BACKTESTS.recompute(key)
         return {**shape, "cached": False, "state": "computing", "refreshing": True, "error": ""}
 
+    current = _cache_key(strategy, period, account_id)
     snapshot = BACKTESTS.get(key)
-    stored = snapshot["value"] or _stored_backtest(strategy, period, account_id)
+    if snapshot["value"] and snapshot["value"].get(BASIS_FIELD) != current:
+        # Replayed under a config that has since been saved over; with a six-hour TTL, serving
+        # it meant a saved plan could take that long to reach the chart.
+        snapshot = BACKTESTS.recompute(key)
+    stored = snapshot["value"] or _stored_backtest(current)
     if stored:
+        stored = {name: value for name, value in stored.items() if name != BASIS_FIELD}
         return {**stored, "cached": True, "state": "ready",
                 "refreshing": snapshot["refreshing"], "error": snapshot["error"]}
     return {**shape, "cached": False, "state": snapshot["state"],

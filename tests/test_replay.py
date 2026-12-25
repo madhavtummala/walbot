@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import time
+
 import pandas as pd
 import pytest
 
@@ -452,3 +454,78 @@ def test_cost_bps_is_charged_on_every_fill_and_defaults_to_free() -> None:
     # One round of buying into the sleeve at 50bps, on a book that then sits still.
     assert free - charged == pytest.approx(10_000.0 * 0.005, rel=0.2)
     assert equity_at(0.0) == free, "the default stays free"
+
+
+# --------------------------------------------------------------------------------------
+# Pricing a run at the time of day it happens.
+# --------------------------------------------------------------------------------------
+
+#: Stamped at the close, as the store does. Each day closes a dollar above the last, having
+#: opened fifty cents below that close.
+CLOSES = pd.DatetimeIndex([date + pd.Timedelta(hours=21) for date in DATES])
+
+
+def _rising_history() -> dict[str, pd.DataFrame]:
+    close = pd.Series([100.0 + i for i in range(len(CLOSES))], index=CLOSES)
+    frame = pd.DataFrame({
+        "open": close - 0.5, "high": close + 0.25, "low": close - 0.75, "close": close,
+        "adjusted_close": close, "total_return": close / 2, "volume": 1_000.0,
+    })
+    frame.index.name = "timestamp"
+    return {"AAA": frame}
+
+
+def _run_at(run_time: time, intraday: dict | None = None):
+    algorithm = _Recorder()
+    history, coverage = replay(
+        algorithm, Config(), daily_history=_rising_history(), trade_dates=list(CLOSES),
+        should_run=lambda date: True, starting_equity=10_000.0, dividends={},
+        run_time=run_time, intraday_prices=intraday,
+    )
+    fills = [order["latest_price"] for order in algorithm.settled[0]]
+    return algorithm.contexts[0], fills, history, coverage
+
+
+def test_a_run_beside_the_close_trades_on_that_days_bar() -> None:
+    """15:45 live reads today's session. Handing the backtest yesterday's put it a day behind."""
+    context, fills, _, coverage = _run_at(time(15, 45))
+
+    bars = context.daily_bars_by_symbol["AAA"]
+    assert bars["close"].iloc[-1] == 101.0 and bars["close"].iloc[-2] == 100.0
+    assert context.latest_prices["AAA"] == 101.0
+    assert fills == [101.0]
+    assert context.timestamp.isoformat() == "2026-01-06T15:45:00-05:00"
+    assert set(coverage.run_prices) == {"day_close"}
+
+
+def test_a_morning_run_never_sees_the_day_it_trades_in() -> None:
+    """The day's close has not happened at 10:00, so it may reach neither signal nor fill."""
+    context, fills, history, _ = _run_at(time(10, 0))
+
+    assert context.daily_bars_by_symbol["AAA"]["close"].max() == 100.0
+    assert context.latest_prices["AAA"] == 100.0
+    assert fills == [100.5], "with no intraday bar the order fills at the open"
+    # The day is still recorded at its close, so the curve holds the gain since the fill.
+    assert history["equity"].iloc[1] > 10_000.0
+
+
+@pytest.mark.parametrize("run_time", [time(10, 0), time(15, 45)])
+def test_a_cached_intraday_price_wins_at_any_hour(run_time) -> None:
+    prices = {"AAA": pd.Series({stamp.date(): 100.4 + i for i, stamp in enumerate(CLOSES)})}
+    context, fills, _, coverage = _run_at(run_time, prices)
+
+    today = context.daily_bars_by_symbol["AAA"].iloc[-1]
+    assert today["close"] == today["high"] == pytest.approx(101.4)
+    # The signal series moves with the price, on its own scale.
+    assert today["total_return"] == pytest.approx(101.4 / 2)
+    assert fills == [pytest.approx(101.4)]
+    assert set(coverage.run_prices) == {"intraday"}
+
+
+def test_an_intraday_price_on_another_basis_is_ignored() -> None:
+    """A daily series is restated by a split and a stored intraday bar is not."""
+    prices = {"AAA": pd.Series({stamp.date(): 400.0 for stamp in CLOSES})}
+    _, fills, _, coverage = _run_at(time(15, 45), prices)
+
+    assert fills == [101.0]
+    assert set(coverage.run_prices) == {"day_close"}

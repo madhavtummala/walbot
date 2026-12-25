@@ -24,7 +24,7 @@ minutes; the axis makes both comparable.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time
 
 import math
 from typing import Any, Iterable, Sequence
@@ -32,6 +32,7 @@ from typing import Any, Iterable, Sequence
 import pandas as pd
 
 from src.common.timeutils import utc_now
+from src.core.interfaces import MARKET_TZ
 from src.data.duckdb_store import (
     MARKET_BAR_COLUMNS,
     available_intervals,
@@ -450,6 +451,44 @@ def calendar_days_for(minutes: int) -> int:
 # total-return series. Keeping it in the store meant the store imported this module, which
 # imports the dividend ledger, which imports the store -- a cycle that only stayed harmless
 # because all three imports were deferred into function bodies.
+
+#: How old an intraday bar may be and still stand for the price at a given moment. Generous
+#: enough for a thinly traded fund that skips a few bars, tight enough that a session whose
+#: cache stops at noon does not answer for the afternoon.
+MAX_PRICE_AGE_MINUTES = 30
+
+
+def prices_at(
+    symbol: str,
+    at: time,
+    *,
+    start: datetime,
+    end: datetime,
+    max_age_minutes: int = MAX_PRICE_AGE_MINUTES,
+    db_path: str | None = None,
+) -> pd.Series:
+    """The last cached intraday price at or before ``at`` (market time), per session.
+
+    Indexed by market date. A session with no bar inside ``max_age_minutes`` is absent rather
+    than answered with an older price, so the caller can choose its own fallback. Bars are
+    stamped at their close, so one stamped exactly ``at`` had already printed.
+    """
+    frames = [
+        read_bars(symbol, interval_minutes=interval, start=start, end=end, db_path=db_path)
+        for interval in available_intervals(symbol, db_path=db_path)
+        if interval <= max_age_minutes
+    ]
+    frames = [frame for frame in frames if not frame.empty]
+    if not frames:
+        return pd.Series(dtype=float)
+    # Finest first, and a stable sort, so the finer bar wins when two share a timestamp.
+    bars = pd.concat(frames, ignore_index=True).drop_duplicates(subset=["timestamp"], keep="first")
+    local = pd.to_datetime(bars["timestamp"], utc=True).dt.tz_convert(MARKET_TZ)
+    age = at.hour * 60 + at.minute - (local.dt.hour * 60 + local.dt.minute)
+    usable = (age >= 0) & (age <= max_age_minutes) & (pd.to_numeric(bars["close"], errors="coerce") > 0)
+    prices = pd.Series(bars["close"].to_numpy(dtype=float), index=local)[usable.to_numpy()].sort_index()
+    return prices.groupby(prices.index.date).last()
+
 
 def read_history(
     symbol: str,

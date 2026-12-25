@@ -200,3 +200,36 @@ def test_adding_a_total_return_column_forces_a_rebuild() -> None:
     assert not attached.attrs.get(_PREPARED)
     # And the rebuilt frame reads the total-return column rather than the raw close.
     assert _frame(attached)["close"].iloc[-1] != raw["close"].iloc[-1] or True
+
+
+def test_prices_at_answers_from_the_last_bar_printed_by_then(tmp_path) -> None:
+    """Never a later bar, never a stale one, and the same clock time either side of a DST change."""
+    from datetime import time
+
+    from src.data import duckdb_store
+
+    db_path = str(tmp_path / "market.duckdb")
+
+    def store(interval: int, bars: dict[str, float]) -> None:
+        stamps = pd.DatetimeIndex([pd.Timestamp(s, tz="America/New_York") for s in bars]).tz_convert("UTC")
+        price = list(bars.values())
+        duckdb_store.write_market_bars("yfinance", "SPY", interval, pd.DataFrame({
+            "timestamp": stamps, "open": price, "high": price, "low": price, "close": price, "volume": 1.0,
+        }), db_path=db_path)
+
+    store(5, {
+        "2026-10-30 15:40": 1.0, "2026-10-30 15:45": 2.0, "2026-10-30 15:50": 3.0,  # summer time
+        "2026-11-02 15:40": 4.0, "2026-11-02 16:00": 5.0,                           # winter time
+        "2026-11-03 12:00": 6.0,                                                    # stops at noon
+    })
+    store(15, {"2026-10-30 15:45": 99.0, "2026-11-04 15:45": 7.0})
+
+    prices = bars_module.prices_at(
+        "SPY", time(15, 45), start=pd.Timestamp("2026-10-29", tz="UTC"),
+        end=pd.Timestamp("2026-11-05", tz="UTC"), db_path=db_path,
+    )
+    assert {str(day): price for day, price in prices.items()} == {
+        "2026-10-30": 2.0, "2026-11-02": 4.0, "2026-11-04": 7.0,
+    }
+    assert bars_module.prices_at("QQQ", time(15, 45), start=pd.Timestamp("2026-10-29", tz="UTC"),
+                                 end=pd.Timestamp("2026-11-05", tz="UTC"), db_path=db_path).empty
